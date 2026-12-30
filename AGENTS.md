@@ -98,7 +98,7 @@ Use Bash with explicit failure handling, quoted arguments and a predictable loca
 | Root disk | Read used and available bytes for /. Reject zero capacity. Percentage equals 100 × used / (used + available) |
 | Time and identity | Emit schema version, configured alias, source and UTC observation time. The receiver independently authorizes the source |
 
-Use jq for JSON construction. Validate numeric input before conversion. Keep stdout free of debug text. Give fixture readers fixed, test-controlled inputs. Do not expose filesystem path choices to HTTP callers. Use the exact field names in architecture section 4.
+Use jq for JSON construction. Validate numeric input before conversion. Keep stdout free of debug text. Run `bash tests/collectors/metrics_test.sh` with synthetic proc files under `PROC_ROOT` and a fake `df` first in `PATH`. Installed units must never set these test overrides. Do not expose filesystem path choices to HTTP callers. Use the exact field names in architecture section 4.
 
 ### Ingestion and SQLite
 
@@ -124,7 +124,7 @@ Use one unresolved incident per server, source, rule and subject. Preserve peak 
 
 Derive freshness from the latest accepted observation. A separate heartbeat cannot refresh missing measurements. Missing samples break consecutive counters. Agent results cannot clear protected findings.
 
-Use a stable event key per transition and destination. Queue the daily report once per server and local date. Cover the previous 24 hours ending at 08:00 Asia/Yangon, excluding the endpoint. Preserve pending work on restart, bound retries and respect provider retry delays. A provider timeout can leave delivery uncertain. Never claim exactly-once receipt. Use a mock server for all routine tests.
+Use a stable event key per transition and destination. Queue the daily report once per server and local date. Cover the previous 24 hours ending at 08:00 Asia/Yangon, excluding the endpoint. Preserve pending work on restart and respect provider retry delays. After five attempts, retry only unresolved critical alerts hourly. Stop on permanent configuration errors. When queuing a critical message, mark any unsent warning for that incident as skipped. A provider timeout can leave delivery uncertain. Never claim exactly-once receipt. Use a mock server for all routine tests.
 
 ### Web, passkeys and administration
 
@@ -152,7 +152,7 @@ Run the smallest meaningful check first. Expand to affected integrations before 
 Use these Go commands when the relevant packages are present. Run the full suite only with isolated dependencies and no live destinations.
 
 ```bash
-gofmt -l cmd
+gofmt -l .
 go vet ./...
 go test -count=1 ./...
 git diff --check
@@ -160,7 +160,7 @@ git diff --cached --check
 git status --short
 ```
 
-Also check changed Go files outside cmd. If supported by the environment, use race detection for concurrency changes. For the collector, follow the README smoke check and implementation plan phase 1B. A syntax check alone cannot verify the measurement logic. Report skipped checks and their reason. A mock success does not establish a live delivery.
+If supported by the environment, use race detection for concurrency changes. For the collector, follow the README smoke check and implementation plan phase 1B. A syntax check alone cannot verify the measurement logic. Report skipped checks and their reason. A mock success does not establish a live delivery.
 
 ## 6. Release and recovery discipline
 
@@ -185,3 +185,23 @@ A release needs evidence from the matching phase. For example, v0.1 requires a r
 - **Pending** — missing evidence, limitations or unresolved risks.
 - **Deployment** — whether any live state changed and how to reverse it if applicable.
 - **Next** — the smallest useful follow-up when work remains.
+
+## Model delegation
+
+The main (high) model plans, decides and reviews. It spawns the `quick_worker` custom agent for simple tasks without asking first. If it cannot spawn that agent, the main model does the work and says so.
+
+Delegate when the task is small, clearly defined and easy to check:
+
+- finding files, searching code, summarizing command output
+- running formatters, vet and tests, then reporting results
+- fixing typos, links and wording that does not change meaning
+- repeating an approved pattern, such as adding synthetic fixtures
+
+Keep in the main model:
+
+- architecture, requirements and planning
+- authentication, permissions, secrets and privileged files
+- alert and incident rules, database migrations and transactions
+- hard debugging and final review
+
+Each delegation states the goal, allowed files and the check to run. The subagent follows all rules in this file and does not get wider permissions. If it fails twice or is unsure, the main model takes over. The main model reviews the diff and check results before reporting success. Do a very tiny task directly when delegating would cost more than doing it.

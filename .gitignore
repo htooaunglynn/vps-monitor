@@ -1,5 +1,8 @@
 # Build artifacts
 /bin/
+/build/
+/vps-monitor
+*.test
 /dist/
 /web/dist/
 /web/node_modules/
@@ -9,8 +12,12 @@
 .env
 .env.*
 !.env.example
-/secrets.env
-/config.toml
+secrets.env
+secrets/
+*.secret
+*.token
+config.toml
+config.local.toml
 *.pem
 *.key
 
@@ -20,13 +27,23 @@
 *.db-shm
 *.db-journal
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 
 # Runtime data
 /data/
-/backups/
-/logs/
+backups/
+*.bak
+*.backup
+*.sql.gz
+logs/
 *.log
+*.log.*
 
 # Testing
 coverage.out

@@ -1,0 +1,24 @@
+name: vps-monitor
+services:
+  collector:
+    build:
+      context: ./collectors
+      dockerfile_inline: |
+        FROM scratch
+        WORKDIR /workspace
+    # Reuse the development host's Linux tools and dynamic loader offline.
+    volumes:
+      - /usr/bin:/usr/bin:ro
+      - /usr/lib:/usr/lib:ro
+      - /lib64:/lib64:ro
+      - ./collectors:/workspace/collectors:ro
+      - ./tests:/workspace/tests:ro
+    environment:
+      PATH: /usr/bin
+      LD_LIBRARY_PATH: /usr/lib
+    user: "65534:65534"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:exec,mode=1777
+    command: ["/usr/bin/sleep", "infinity"]

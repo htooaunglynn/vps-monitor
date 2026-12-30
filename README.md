@@ -6,23 +6,23 @@ A personal monitor for one Arch Linux development VPS. Its purpose is to help th
 - When did the problem start, and when was the last reliable reading?
 - Which condition needs attention now?
 
-**Current status — early development.** The last confirmed build prints `VPS Monitor v0.1.0-dev` and exits. The Go module is `vps-monitor`. The initial test command reported no test files. Collection, SQLite, Slack, authentication, the dashboard and deployment are planned. This repository should not yet be relied on for operational alerts.
+**Current status — early development.** The Bash collector and local Unix socket receiver store system readings, disk incidents and queued notifications in SQLite. An opt-in worker exercises Slack delivery against a local mock only. Live delivery, web authentication, the dashboard and deployment remain planned.
 
 ## Start with the Go application
 
-Use the normal development account, `agent`, in the existing checkout. The owner reported Go 1.27.5 in go.mod. Check the local file before choosing a toolchain. The simple entry point needs Git and Go. It has no database, web server or Slack setup step.
+Run these commands as `agent` from the repository root. The module declares Go 1.27.5 in `go.mod`. The build uses the TOML and pure Go SQLite modules pinned in `go.mod`. Printing the version needs no configuration.
 
 ```bash
-cd ~/workspaces/personal/vps-monitor || exit 1
 whoami
 git status --short --branch
 go version
 go env GOMOD
 go list -m
-go run ./cmd/vps-monitor
+go build -o ./bin/vps-monitor ./cmd/vps-monitor
+./bin/vps-monitor
 ```
 
-If you use another checkout, start from its root. The module command should print `vps-monitor`. The last confirmed application output was
+The module command should print `vps-monitor`. To run without keeping a binary, use `go run ./cmd/vps-monitor`. Both invocations should print
 
 ```text
 VPS Monitor v0.1.0-dev
@@ -33,15 +33,49 @@ Returning to the shell immediately is expected. There is no dashboard URL to ope
 ### Check a change
 
 ```bash
-gofmt -l cmd
+gofmt -l .
 go vet ./...
-go test -count=1 ./...
+go test -p 1 -count=1 ./internal/metrics ./internal/alerts ./internal/database ./internal/ingestion ./internal/config ./internal/app ./internal/notifications
 git diff --check
 git diff --cached --check
 git status --short
 ```
 
-The formatter lists files that need attention without changing them. Include other Go directories as they appear. A successful build with no tests only confirms that the packages compiled. Git diff checks cover tracked edits and staged content. Review untracked files separately before staging.
+The formatter lists files that need attention. The Linux ingestion tests use temporary sockets, synthetic tokens, temporary databases, Bash, jq, GNU coreutils and curl with Unix socket support. The full module check is `go test -p 1 -count=1 ./...`.
+
+## Local ingestion
+
+Copy `deploy/config.example.toml` to an ignored `config.toml`. Set an absolute database filename in a private directory. For `serve`, set the socket path in a trusted directory, the system collector's numeric UID, and an absolute token file path. The example deliberately leaves the database path empty and the UID unset. Use a random 32-byte token encoded as 64 hex characters in a separate file with mode 0600 or 0640. Restrict group access to the intended service and collector. Never pass the token itself as an argument.
+
+```bash
+./bin/vps-monitor db migrate -config config.toml
+./bin/vps-monitor serve -config config.toml
+```
+
+The receiver migrates on startup and listens only on the configured Unix socket (0660). From another terminal, set `SERVER_ID`, `SOCKET_PATH` and `TOKEN_FILE` to match the local configuration.
+
+```bash
+set -o pipefail
+SERVER_ID="${SERVER_ID:?}" bash collectors/system/metrics.sh |
+  bash collectors/lib/transport.sh "${SOCKET_PATH:?}" "${TOKEN_FILE:?}"
+./bin/vps-monitor status -config config.toml
+```
+
+Status reads the existing database and reports observation and acceptance times, system freshness, memory and disk usage, active incidents and pending deliveries. `./bin/vps-monitor cleanup -config config.toml` explicitly deletes up to 100 raw readings older than 30 days and 100 sent or skipped messages older than 90 days per invocation. Open incidents and undelivered work are preserved. Raw samples may expire before hourly rollups are available.
+
+## Mock Slack delivery
+
+Use a private development database with synthetic data. Set `incident_destination = "mock-incidents"` in the local configuration before starting ingestion. After migration, start a separate worker from the repository root.
+
+```bash
+./bin/vps-monitor mock-dispatch -config config.toml
+```
+
+The worker starts its own loopback mock server and polls the existing SQLite queue every ten seconds. It handles only `mock-incidents` and `mock-daily`. It needs no webhook URL. A sent row records mock acceptance only. Stop with Ctrl+C. Restarting reuses pending work and reclaims expired 30-second leases.
+
+After a transient failure, the next four attempts wait 1, 5, 15 and 60 minutes. Longer provider delays take precedence. Only unresolved critical alerts continue hourly after the fifth failure. Permanent configuration errors stop automatically retrying. A timeout after acceptance can produce a duplicate. Run `./bin/vps-monitor status -config config.toml` to inspect the latest 20 failed delivery IDs, attempt counts and safe error codes.
+
+The worker queues one summary per server and Yangon date at or after 08:00. A late start on the same day uses the original cutoff. The report shows the last and peak readings, age at cutoff, coverage, gaps and the open disk incident at generation time. An empty window shows “No data”. Older unsent daily reports are skipped when a newer report is queued.
 
 ## Project documents
 
@@ -56,7 +90,7 @@ Keep the two root files beside go.mod and the design documents in docs/. These a
 
 ## First working feature
 
-The first milestone is a script that runs once under an ordinary Linux account. It should produce one JSON object describing CPU, memory and the root filesystem. It should work without a token, network connection or running Go service.
+Run `bash collectors/system/metrics.sh` as an ordinary Linux user. It prints one JSON object with a one-second CPU sample, memory and root disk bytes, and a UTC timestamp. Set `SERVER_ID` to override the default alias `arch-dev`. Collection needs no token, network connection or running Go service. A failed sample exits nonzero with a diagnostic on stderr and empty stdout.
 
 ### Tools by stage
 
@@ -71,15 +105,23 @@ The first milestone is a script that runs once under an ordinary Linux account. 
 
 Install only what the current stage needs. Node.js is a build tool for the planned dashboard. The runtime design uses one Go executable with embedded assets.
 
-### Check the collector after it exists
+### Check the collector
 
-Run the following from the project root in Bash. The subshell keeps the error settings local. These checks do not contact Slack or write to a database.
+From the project root on the Arch Linux development host, use the network-disabled Compose service. It mounts the host tool directories read-only and uses temporary storage for fixtures.
+
+```bash
+docker compose -p vps-monitor up -d collector
+docker compose -p vps-monitor exec -T collector bash tests/collectors/metrics_test.sh
+```
+
+The test script points `PROC_ROOT` at synthetic `/proc` files and prepends a directory containing a fake `df` to `PATH`. Installed units must use the real `/proc` and `df` without these overrides.
+
+Then run the following smoke check in Bash on the host. The subshell keeps the error settings local. These checks do not contact Slack or write to a database.
 
 ```bash
 (
   set -eu
   script=collectors/system/metrics.sh
-  test -f "$script" || { echo "Collector has not been implemented yet" >&2; exit 1; }
   bash -n "$script"
   sample="$(bash "$script")"
   printf '%s\n' "$sample" | jq -es '
@@ -147,7 +189,7 @@ Only go.mod and cmd/vps-monitor/main.go were confirmed in the original terminal 
 | cmd/vps-monitor/ | Entry point and command selection |
 | internal/app/, internal/config/ | Service startup, configuration and shutdown |
 | internal/metrics/, internal/ingestion/ | Sample validation, measurement queries and source permissions |
-| internal/database/, migrations/ | SQLite connections and ordered schema changes |
+| internal/database/, internal/database/migrations/ | SQLite connections and ordered schema changes |
 | internal/alerts/, internal/notifications/ | Incident rules, daily summaries, retries and Slack formatting |
 | internal/httpserver/, internal/auth/, internal/cli/ | Separate web, identity and local administration interfaces |
 | collectors/system/, collectors/user/, collectors/lib/ | Host scripts, development workload scripts and transport helpers |
@@ -166,7 +208,7 @@ Only go.mod and cmd/vps-monitor/main.go were confirmed in the original terminal 
 | v0.4 | Account pressure, user services and rootless Docker | Host readings continue when the user collector stops |
 | v1.0 | Verified recovery and independent outage detection | Offsite restore, missed heartbeat and rollback rehearsal |
 
-## Reading the planned reports
+## Reading the mock reports
 
 All stored timestamps use UTC. Daily schedules and owner-facing reports use Asia/Yangon. The daily summary at 08:00 covers the previous 24 hours ending just before 08:00. A complete day contains 288 five-minute slots.
 
@@ -183,7 +225,7 @@ If a report is missing, check the last successful collection, pending deliveries
 
 ## Configuration and operations
 
-The following are deployment conventions. No configuration values in this section are required for the current entry point.
+The following are deployment conventions. The version command does not load configuration.
 
 | Setting | Proposed default |
 |---|---|
@@ -206,8 +248,8 @@ Use development fixtures and mock notification endpoints by default. Keep secret
 | Go reports an incompatible toolchain | Compare go version with the go directive before changing anything |
 | The program prints a version and stops | Expected for the confirmed entry point |
 | No test files | Add a behavior test for the feature being developed |
-| Collector script missing | Start phase 1B of the implementation plan |
+| Collector fails | Check stderr, procfs access, jq and GNU df |
 | Memory numbers differ | Compare total and available bytes at similar times, avoiding rounded units |
 | A planned directory is absent after checkout | Git tracks files. Create the directory when its first file is needed |
 
-**Next contribution.** Implement the one-shot system collector and synthetic fixtures. Check its output against local tools before adding transport, storage or alert delivery.
+**Next contribution.** Prepare the remaining Phase 1E deployment templates for review. Live delivery requires separate approval.

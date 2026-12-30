@@ -17,7 +17,7 @@ Design for one Arch Linux VPS with approximately 2 vCPUs, 7.7 GiB RAM, 4 GiB swa
 | Short Bash collectors using jq and curl | Reuse systemd and existing reports | Track failed and missing runs explicitly |
 | Static Astro, TypeScript, Tailwind, Lucide and Chart.js | Serve a small dashboard from Go | Build with Node and pnpm in CI, embed only generated assets |
 | WebAuthn via go-webauthn/webauthn | Owner-controlled passkey login | Stable origin, approval and recovery are required before launch |
-| Incoming Slack webhooks and Block Kit | Keep reports short and mobile-friendly | Protect each destination URL and bound retries |
+| Incoming Slack webhooks and Block Kit | Keep reports short and mobile-friendly | Protect each destination URL and respect retry delays |
 | Outbound Cloudflare Tunnel for v0.2 | Preserve SSH-only inbound policy | The login page becomes reachable on the internet. Cloudflare handles web traffic |
 | systemd, Make and GitHub Actions | Repeatable builds and supervised services | Review the release source and verify artifact provenance before installing |
 
@@ -69,10 +69,10 @@ The intended project root is `~/workspaces/personal/vps-monitor`. Import interna
 |---|---|---|
 | cmd/vps-monitor/main.go | Foundation | Parse commands, construct dependencies and return an exit code |
 | internal/app, internal/config | v0.1 | Lifecycle, shutdown, defaults and configuration validation |
-| internal/database, migrations | v0.1 | Connections, ordered SQL migrations and repository implementations |
+| internal/database, internal/database/migrations | v0.1 | Connections, ordered SQL migrations and repository implementations |
 | internal/metrics, internal/ingestion | v0.1 | Schema checks, collection times, queries and source permissions |
 | internal/alerts | v0.1 | Deterministic incident transitions using injected time and thresholds |
-| internal/notifications, internal/notifications/slack | v0.1 | Queue, retry policy, daily digest, message formatting and HTTP client |
+| internal/notifications | v0.1 | Queue, retry policy, daily digest, message formatting and HTTP client |
 | internal/cli, internal/httpserver | v0.1 | Local commands and isolated request handlers. Public routes arrive later |
 | collectors/system/metrics.sh | v0.1 | Produce one validated JSON record on standard output |
 | collectors/lib | v0.1 | Separate transport, timeouts and error handling from measurement |
@@ -125,24 +125,26 @@ At 01:25 UTC the example represents 07:55 Myanmar time. A report at 08:00 uses t
 
 ## 5. Storage model
 
-The four-table design keeps the first version small. Track migration version with SQLite user_version. Enable foreign keys on each connection, set a bounded busy timeout and serialize writes. Use local disk. If WAL is enabled, include its disk use in monitoring and use a consistent backup method.
+SQLite stores UTC timestamps and five-minute slot starts as Unix nanoseconds. The four-table design keeps the first version small. Track migration version with SQLite user_version. Enable foreign keys on each connection, set a bounded busy timeout and serialize writes. Use local disk. If WAL is enabled, include its disk use in monitoring and use a consistent backup method.
 
 | Table | Essential fields | Integrity and lookup |
 |---|---|---|
 | metric_snapshots | id, server_id, source, slot_utc, observed_at, received_at, cpu_percent, memory_total_bytes, memory_available_bytes, mount, disk_used_bytes, disk_available_bytes | Unique server/source/slot/mount, indexed time range, range checks |
 | alerts | id, server_id, source, rule, subject, peak_severity, opened_at, last_seen_at, resolved_at, last_value | Partial unique index on server/source/rule/subject for unresolved rows |
-| notification_logs | id, event_key, alert_id nullable, destination_alias, safe_payload, state, attempts, next_attempt_at, lease_until, sent_at, last_error_code | Unique event key per destination. Index state and due time. Nullable foreign key for daily messages |
+| notification_logs | id, event_key, alert_id nullable, destination_alias, safe_payload, state, attempts, next_attempt_at, lease_until, sent_at, completed_at, last_error_code | Unique event key per destination. Index state and due time. Nullable foreign key for daily messages |
 | settings | key, value_json, updated_at | Allowlisted nonsecret values and runtime checkpoints only |
 
-Keep deployment paths and defaults in TOML. A validated setting can override a threshold. Show effective nonsecret values in diagnostics. Fail startup on invalid threshold order. Do not store webhook URLs, collector tokens or raw session cookies in settings.
+Keep deployment paths and defaults in TOML. A validated setting can override a threshold. No command exists yet to edit threshold overrides. Show effective nonsecret values in diagnostics. Fail startup on invalid threshold order. Do not store webhook URLs, collector tokens or raw session cookies in settings.
 
 Expand only as features arrive. v0.2 adds owner, passkeys, auth_invitations, auth_challenges, sessions and audit_logs. v0.3 adds service_snapshots, security_reports, vulnerabilities and maintenance_runs. v0.4 adds user_metrics and docker_snapshots. v1.0 adds metric_hourly. Keep server identity and scoped token references in configuration for one machine. Separate servers, collector_tokens, alert_rules, notification_channels and notification_jobs tables are optional future migrations if runtime management or volume warrants them.
 
 ### Incident and notification lifecycle
 
+The current dispatcher is mock-only. It consumes the `mock-incidents` and `mock-daily` aliases, uses a loopback receiver with no redirects or proxy, and checks lease ownership before recording completion. Lease expiry is 30 seconds and the request timeout is five seconds. The local status command shows the latest 20 failures. Live credentials, manual retry commands and live receipt verification remain planned.
+
 - Use the thresholds in business requirements section 5. Persist a unique key such as `arch-dev/disk/42/critical` for each transition and `arch-dev/daily/2026-12-30` for a report. Route by destination alias.
-- A worker claims due records with a short lease, releases the transaction, posts with a timeout, then marks provider acceptance. Reclaim expired leases after restart. Preserve event order for each incident.
-- Proposed delivery policy allows five attempts total, waiting 1, 5, 15 and 60 minutes between failures. Respect a longer Retry-After response. Stop on permanent configuration failures and expose a redacted reason in local status. Retry manually after repair.
+- A worker claims due records with a short lease, releases the transaction, posts with a timeout, then marks provider acceptance. Reclaim expired leases after restart. Preserve event order for each incident. In the transaction that queues a critical message, mark any unsent warning for the same incident as `skipped` so it cannot delay critical delivery.
+- Make five normal attempts with delays of 1, 5, 15 and 60 minutes. After the fifth failure, retry only critical messages once an hour while the incident remains unresolved. Respect a longer Retry-After response. Stop on permanent configuration failures and expose a redacted reason in local status. Retry manually after repair.
 - A timeout after the provider accepted a message can cause a duplicate. Stable identifiers support diagnosis. Do not promise exactly-once external delivery. Bound backlog and suppress obsolete summaries with an explicit skipped status.
 - A full filesystem may prevent recording an alert. Surface a short error in the system journal and stop successful external check-ins if durable writes fail. Do not automatically delete evidence.
 
@@ -159,7 +161,7 @@ Expand only as features arrive. v0.2 adds owner, passkeys, auth_invitations, aut
 | History | GET /api/v1/servers/{id}/{metrics,users,services,docker,security,maintenance} | Owner only. Bound time range, allowed resolution and row limit |
 | Health | GET /healthz on a local listener | Minimal response, no configuration or host details |
 
-The CLI names are design contracts, not commands currently installed. Use distinct HTTP routers for the web and ingestion paths. The web handler must reject ingestion even when a caller has a valid collector token. Keep mutation routes off the public listener except for the required authentication flows.
+The current binary supports `version`, `db migrate`, `serve`, `mock-dispatch`, `status` and `cleanup`. The other interfaces are planned. The system route requires a JSON body, a source-scoped bearer token, the configured Linux peer UID and the configured server alias. It returns 204 for new or identical samples, 409 for slot conflicts and 503 for storage failures. The collector retries transient failures at most once within the observation slot. Use distinct HTTP routers for the web and ingestion paths. The web handler must reject ingestion even when a caller has a valid collector token. Keep mutation routes off the public listener except for the required authentication flows.
 
 ### Enrollment, login and recovery
 

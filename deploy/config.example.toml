@@ -1,0 +1,12 @@
+server_id = "arch-dev"
+# Replace with an absolute path in a private, existing directory before migration.
+database_path = ""
+disk_recovery = 80
+disk_warning = 85
+disk_critical = 95
+
+# Required by serve. Set the collector's actual numeric UID explicitly.
+# system_uid = 1234
+socket_path = "/run/vps-monitor/ingest.sock"
+system_token_file = "/etc/vps-monitor/system.token"
+incident_destination = "incidents"

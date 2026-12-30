@@ -6,7 +6,7 @@
 
 ## 1. Start here
 
-The repository is `~/workspaces/personal/vps-monitor` on the development VPS. Keep `module vps-monitor`. The project is still at the development entry point. This plan organizes the original eight workstreams into five usable releases. The checklist records evidence, not estimated percentage complete.
+The repository is `~/workspaces/personal/vps-monitor` on the development VPS. Keep `module vps-monitor`. The Go entry point and standalone system collector are available. This plan organizes the original eight workstreams into five usable releases. The checklist records evidence, not estimated percentage complete.
 
 - [x] Create the project directory and initialize Git on main.
 - [x] Verify the environment as reported by the owner.
@@ -14,7 +14,7 @@ The repository is `~/workspaces/personal/vps-monitor` on the development VPS. Ke
 - [x] Run formatting, vet and go test. The last run reported no test files.
 - [ ] Verify the proposed directories, .gitignore and any existing documentation.
 - [ ] Integrate the three documents, add repository guidance and review staged files.
-- [ ] Implement and verify the first collector.
+- [x] Implement and verify the first collector.
 - [ ] Create the first reviewed local commit if one does not already exist.
 
 ### First working session
@@ -59,17 +59,18 @@ Use one small change at a time. A working collector can be committed before a Sl
 
 ### 1A. Establish development boundaries
 
-- [ ] Review .gitignore against local configuration, secrets, SQLite sidecars, backups, logs and build artifacts. Check tracked files separately.
-- [ ] Add repository instructions covering agent-only development, isolated test databases, mock HTTP clients, redacted fixtures and preservation of unrelated changes.
-- [ ] Explain build and test commands in README. Keep real infrastructure findings in private operational records.
-- [ ] Review the current system and user timers, effective memory limits and available host capacity before introducing new services. Record observations with dates. Never assume an older screenshot reflects current state.
+- [x] Review .gitignore against local configuration, secrets, SQLite sidecars, backups, logs and build artifacts. Check tracked files separately.
+- [x] Add repository instructions covering agent-only development, isolated test databases, mock HTTP clients, redacted fixtures and preservation of unrelated changes.
+- [x] Explain build and test commands in README. Keep real infrastructure findings in private operational records.
+- [x] Review the current system and user timers, effective memory limits and available host capacity before introducing new services. Record observations with dates. Never assume an older screenshot reflects current state.
 
 ### 1B. Build the measurement script
 
-- [ ] Implement collectors/system/metrics.sh. Parse two CPU readings, available memory and the root filesystem. Emit a single object with UTC time and integer byte counts.
-- [ ] Set a predictable locale. Fail clearly on absent files, impossible counters, missing mount or unsuccessful commands. Use a fixture input path in tests without accepting arbitrary paths from web clients.
-- [ ] Test ordinary values, low memory, a CPU counter reset, a zero denominator and malformed disk output. Confirm errors leave stdout empty.
-- [ ] Compare with the following commands once the script exists.
+- [x] Implement collectors/system/metrics.sh. Parse two CPU readings, available memory and the root filesystem. Emit a single object with UTC time and integer byte counts.
+- [x] Set a predictable locale. Fail clearly on absent files, impossible counters, missing mount or unsuccessful commands. Keep fixture paths out of web requests.
+- [x] In the test script, point `PROC_ROOT` at synthetic `/proc` files and put a fake `df` first in `PATH`. Run `bash tests/collectors/metrics_test.sh`.
+- [x] Test ordinary values, low memory, a CPU counter reset, a zero denominator and malformed disk output. Confirm errors leave stdout empty.
+- [x] Compare with the following commands once the script exists.
 
 ```bash
 bash -n collectors/system/metrics.sh
@@ -101,22 +102,29 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 
 ### 1C. Store history and identify incidents
 
-- [ ] Load validated configuration and structured logging. Implement a temporary database for tests and an explicit deployment path for real data.
-- [ ] Add the four initial tables, schema version handling, uniqueness constraints and a migration test from an empty database. Test a second startup and failed migration.
-- [ ] Add the local ingestion socket, source authorization, strict decoding and server-side calculation. Verify duplicate, conflicting and out-of-order samples.
-- [ ] Build the disk state machine as a pure Go function. Test both strict thresholds, direct critical opening, recovery at 80%, missing data and restart persistence.
-- [ ] Commit the measurement, alert and pending message together. Force a write failure and confirm no partial state.
-- [ ] Provide local status showing last accepted time, active incidents, stale sources and pending delivery count. Add bounded cleanup of expired raw and completed delivery history.
+- [x] Implement transport in `collectors/lib/` with a short Unix socket timeout and at most one retry within the current slot.
+- [x] Load validated configuration and structured logging. Implement a temporary database for tests and an explicit deployment path for real data.
+- [x] Add the four initial tables, schema version handling, uniqueness constraints and a migration test from an empty database. Test a second startup and failed migration.
+- [x] Add the local ingestion socket, source authorization, strict decoding and server-side calculation. Verify duplicate, conflicting and out-of-order samples.
+- [x] Build the pure Go disk state machine with injected time. Test strict thresholds, direct critical opening, recovery at 80%, missing data, staleness at 15 minutes and restored in-memory state.
+- [x] Verify that an open disk incident survives a database restart without a duplicate opening.
+- [x] Commit the measurement, alert and pending message together. Force a write failure and confirm no partial state.
+- [x] Provide local status showing last accepted time, active incidents, stale sources and pending delivery count. Add bounded cleanup of expired raw and completed delivery history.
 
 ### 1D. Deliver the report
 
-- [ ] Implement Slack formatting against a mock endpoint. Use a test alias. Keep real destinations outside Git and omit webhook URLs from errors.
-- [ ] Implement the persistent dispatcher, leases, retry delays, permanent failures and failed-delivery inspection. Test timeout after acceptance, HTTP 429, server error, bad destination and application restart.
-- [ ] Generate the previous 24-hour summary at 08:00 Myanmar time. Test date rollover, zero samples, partial history, duplicate triggers and a delayed run.
+- [x] Implement Slack formatting against a mock endpoint. Use a test alias. Keep real destinations outside Git and omit webhook URLs from errors.
+- [x] Implement the persistent dispatcher, leases, retry delays, permanent failures and failed-delivery inspection. Test timeout after acceptance, HTTP 429, server error, bad destination and application restart.
+- [x] Test hourly retries after five failures for unresolved critical alerts, stopping on resolution or permanent configuration errors. Verify that queuing a critical message marks the same incident’s unsent warning as `skipped` and allows immediate critical dispatch.
+- [x] Generate the previous 24-hour summary at 08:00 Myanmar time. Test date rollover, zero samples, partial history, duplicate triggers and a delayed run.
 - [ ] Configure approved private destinations before live delivery. Confirm exactly which channel receives each type. Use a labeled test event and verify actual receipt when authorized.
 
 ### 1E. Install and observe
 
+- [ ] Populate `deploy/config.example.toml` with validated defaults and synthetic aliases. Omit credentials.
+- [ ] Document and test collector token generation, restricted storage and scope checks for the configured server and system source.
+- [ ] Write and validate systemd units for the monitor, collector and report job, plus collection and report timers. Installed units must not set `PROC_ROOT` or override `PATH` for a fake `df`.
+- [ ] Add a CI workflow under `.github/workflows/` for Go checks, collector fixture tests and artifact builds.
 - [ ] Build from a reviewed commit in CI. Record revision and authenticated artifact provenance. Verify before the administrator installs it.
 - [ ] Provision the non-login service identity, protected configuration, private data directory, socket and reviewed scripts outside the checkout. Confirm the agent cannot modify installed files.
 - [ ] Check unit definitions, start the service and enable only the new collection and report timers. Leave existing maintenance jobs untouched.
@@ -164,6 +172,7 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 **Goal.** Distinguish service problems, development account pressure and missing user telemetry.
 
 - [ ] Read the effective cgroup path and current limits. Collect memory usage, high and maximum settings, swap, pressure and changes to out-of-memory counters. Display unlimited values explicitly.
+- [ ] Test the proposed agent memory warning after three consecutive readings at or above 90% of a finite limit or a new out-of-memory kill. Require two fresh readings below 85% without another kill for recovery, or owner review if the limit is unavailable.
 - [ ] Read only expected user service and rootless Docker state under agent. Capture safe aliases, state and restart counts where available. Do not forward mounts, environment, command lines or developer files.
 - [ ] Give the user collector a separate credential. Validate the user scope and rotate it without affecting privileged readers. Treat user reports as advisory even with a valid token.
 - [ ] Install the user timer and verify behavior after logout and reboot. Document any dependency on the user manager before changing its configuration.
@@ -180,6 +189,7 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 
 - [ ] Select a private offsite destination, independent heartbeat receiver and separate alert path. Confirm operating cost, access controls, recovery key location and data sent to each service.
 - [ ] Create the 05:00 consistent backup, verify integrity and a known record, encrypt and transfer. Keep seven verified daily copies. Simulate a transfer failure and preserve the last usable copy.
+- [ ] Raise a critical alert on backup or verification failure. Test that it stays open until the next verified backup.
 - [ ] At 05:30 build hourly rows and validate counts before pruning. Test exact retention boundaries, partial hours, failed aggregation and open incidents. Use generated history spanning more than a year.
 - [ ] Restore a copy offline with notifications blocked. Check schema, counts, missing credentials, invalidated sessions and stale queue entries. Record the recovered timestamp and elapsed time against the 24-hour loss and 60-minute recovery targets.
 - [ ] Send a minimal check-in every five minutes only while fresh data is being durably recorded. Suppress a test check-in path for 15 minutes. Confirm an independent alert and recovery without stopping the VPS.
@@ -196,7 +206,7 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 Run the Go checks from the project root after introducing each applicable change. Use a temporary database and mock endpoints. Run browser checks after the frontend exists.
 
 ```bash
-gofmt -l cmd internal
+gofmt -l .
 go vet ./...
 go test -count=1 ./...
 git diff --check
@@ -248,4 +258,4 @@ Copy this block into the project's progress log after each session. Record evide
 - Next smallest action
 ```
 
-**Next deliverable.** A reviewed metrics.sh with fixture tests and one comparison against local memory and disk readings. The first real Slack message, service installation and DNS change belong to later checkpoints.
+**Next deliverable.** Review the remaining phase 1E templates. Phase 1D live destinations and receipt are still unverified. The first real Slack message, service installation and DNS change belong to later checkpoints.

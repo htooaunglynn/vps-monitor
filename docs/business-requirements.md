@@ -62,7 +62,7 @@ The release column gives the first release expected to satisfy each requirement.
 | BR-02 | v0.1 | Preserve detailed history in SQLite across restarts | Duplicate submission produces one row and no extra notification |
 | BR-03 | v0.1 | Evaluate disk usage, escalation and recovery | Replay the sequence in section 5 and compare transitions |
 | BR-04 | v0.1 | Send a daily Slack report and incident messages | Report includes measurement age, coverage and open incidents |
-| BR-05 | v0.1 | Survive temporary notification failure | Pending work survives restart and attempts are bounded |
+| BR-05 | v0.1 | Survive temporary notification failure | Pending work survives restart. After five attempts, only unresolved critical alerts retry hourly. Permanent configuration errors stop retries. Queuing a critical message skips any unsent warning for that incident. |
 | BR-06 | v0.1 | Distinguish missing, invalid and current data | A failed collector never overwrites the last reliable observation |
 | BR-07 | v0.2 | Restrict access to manually approved passkeys | Pending, expired and revoked credentials fail login |
 | BR-08 | v0.2 | Provide a responsive dashboard and historical charts | Owner checks 1 hour, 24 hours and 7 days on both target devices |
