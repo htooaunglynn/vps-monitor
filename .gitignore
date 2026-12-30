@@ -1,0 +1,35 @@
+# Build artifacts
+/bin/
+/dist/
+/web/dist/
+/web/node_modules/
+/web/.astro/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+/secrets.env
+/config.toml
+*.pem
+*.key
+
+# SQLite
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Runtime data
+/data/
+/backups/
+/logs/
+*.log
+
+# Testing
+coverage.out
+
+# OS
+.DS_Store
