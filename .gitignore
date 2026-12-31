@@ -33,3 +33,17 @@ coverage.out
 
 # OS
 .DS_Store
+
+/web/test-results/
+/web/playwright-report/
+
+# SQLite journals, backup staging and encrypted archives
+*.sqlite-*
+.snapshot-*/
+.incoming-*
+*.tar.age
+
+# Independent receiver credentials and per-channel attempt state
+receiver.url
+last-attempt
+.attempt-*

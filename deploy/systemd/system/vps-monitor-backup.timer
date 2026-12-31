@@ -1,0 +1,10 @@
+[Unit]
+Description=Run daily VPS Monitor backup at 05:00 Myanmar time
+
+[Timer]
+OnCalendar=*-*-* 05:00:00 Asia/Yangon
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

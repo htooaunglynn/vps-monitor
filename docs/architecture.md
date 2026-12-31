@@ -15,7 +15,7 @@ Design for one Arch Linux VPS with approximately 2 vCPUs, 7.7 GiB RAM, 4 GiB swa
 | Modular Go application using net/http, slog and TOML | One release artifact, explicit package boundaries | Keep slow network calls outside database transactions |
 | SQLite via modernc.org/sqlite | Local durable state without a database daemon | Serialize writes, bound reads and rehearse restores |
 | Short Bash collectors using jq and curl | Reuse systemd and existing reports | Track failed and missing runs explicitly |
-| Static Astro, TypeScript, Tailwind, Lucide and Chart.js | Serve a small dashboard from Go | Build with Node and pnpm in CI, embed only generated assets |
+| Static Astro, TypeScript, CSS, Lucide and Chart.js | Serve a small dashboard from Go | Build with Node and pnpm in CI, embed only generated assets |
 | WebAuthn via go-webauthn/webauthn | Owner-controlled passkey login | Stable origin, approval and recovery are required before launch |
 | Incoming Slack webhooks and Block Kit | Keep reports short and mobile-friendly | Protect each destination URL and bound retries |
 | Outbound Cloudflare Tunnel for v0.2 | Preserve SSH-only inbound policy | The login page becomes reachable on the internet. Cloudflare handles web traffic |
@@ -79,11 +79,11 @@ The intended project root is `~/workspaces/personal/vps-monitor`. Import interna
 | deploy/config.example.toml, deploy/systemd/system | v0.1 | Safe example settings and system unit templates |
 | tests/fixtures, tests/integration | v0.1 | Synthetic inputs, temporary databases and mock Slack responses |
 | internal/auth, internal/middleware, internal/audit | v0.2 | Invitations, credential checks, sessions and redacted audit history |
-| web/src, web/public, web/assets.go, tests/e2e | v0.2 | Astro pages, public assets, Go embedding and Playwright scenarios |
+| web/src, web/public, web/assets.go, web/tests | v0.2 | Astro pages, public assets, Go embedding and Playwright scenarios |
 | internal/services, internal/security, internal/vulnerabilities, internal/maintenance | v0.3 | Interpret privileged summaries and compare expected runs |
 | collectors/system/{services,security,maintenance}.sh | v0.3 | Read only approved service properties and sanitized outputs |
 | internal/users, internal/docker, collectors/user, deploy/systemd/user | v0.4 | Agent observations and rootless Docker integration |
-| internal/backup, internal/retention | v1.0 | Verified copies, hourly aggregation and maintenance |
+| internal/history | v1.0 | Verified copies, hourly aggregation and maintenance |
 | docs, README.md, AGENTS.md, Makefile, .github/workflows | Foundation onward | Decisions, setup, development boundaries and automated checks |
 
 Keep business rules independent of HTTP, Slack and SQL. Inject a clock, metrics store, incident store and delivery client at startup. Tests should drive transitions without waiting five minutes. Keep SQLite migrations embedded in the release. Add the Astro embed package only when its build output exists. A clean v0.1 checkout must build without Node.
@@ -118,6 +118,49 @@ This example gives 62.5% memory use and 87% disk use. Derive both percentages in
 3. Reject unsupported schemas, unknown fields, negative bytes, non-finite percentages, memory available above total, wrong mounts and observations over 60 seconds ahead. Reject live submissions older than 15 minutes. Use separate test fixtures for historical imports.
 4. Derive the UTC five-minute slot from observed_at. Identical retries return success without repeating side effects. Conflicting data for a used slot returns conflict. Older valid slots can fill history but cannot change the latest state.
 5. Within one write transaction insert the sample, update fresh incident state and create any delivery records. Roll back together on error. Commit before attempting Slack. Keep notification retry independent from measurement.
+
+### Phase 4A agent observations
+
+One schema 1 `users` observation carries `server_id`, UTC `observed_at`, `memory`, `services` and `docker`. Docker is nested under the agent source for this phase. All fields are advisory. Never use them to refresh trusted sources or resolve protected incidents.
+
+- Match unified membership under `/user.slice/user-UID.slice` in `/proc/self/cgroup`. Read the account slice including descendants. For memory high, maximum and swap maximum take the tighter setting on that slice and its parent. `"max"` means unlimited. Missing or invalid values are null, including the entire memory object for an unsupported layout. PSI some and full averages are percentages over 10, 60 and 300 seconds with cumulative stall time in microseconds.
+- Read cumulative oom and oom_kill from memory.events. The sender stores only slice identity and counters under the private user runtime directory after a 2xx response. Deltas span successful submissions. A changed slice, missing baseline or counter decrease yields null.
+- Select up to eight services and eight containers via [local configuration](../deploy/agent.example.json). Send only alias, enumerated state and optional restart count per item. Query the user socket at `/run/user/UID/docker.sock` and require the rootless security option before container inspection. An unreachable engine is unknown. The selected docker.service unit can independently report inactivity. Exclude raw names, paths, process arguments, environment, mounts, files and diagnostics.
+- The sender reads only `/etc/vps-monitor/agent.token` for authentication, a regular file owned by agent with mode 0400 containing 32 random bytes encoded as unpadded base64url. Rotate this token independently. Submit as a bearer token to `POST /api/v1/ingest/users` on `/run/vps-monitor/ingest.sock`. The future receiver must check the agent peer UID, dedicated token, source, server, schema, aliases and freshness independently and reject this credential on every other route. No live receiver or user timer is installed by this step.
+
+### Phase 4B workloads
+
+The owner-only test dashboard reads `GET /api/v1/workloads` without parameters. It returns the latest advisory projection, agent freshness, last measured memory timestamp, open warning flag and up to 24 hours of memory and maximum readings. The browser aligns these with the existing host metrics by five-minute UTC slot. Missing measurements leave independent gaps. The last observation stays timestamped. At 15 minutes the agent is stale, Docker becomes unknown and current service and container states are withheld.
+
+The fixture engine uses the proposed BR-14 thresholds. Three consecutive readings at or above 90% of a positive finite memory maximum open one warning. A positive OOM kill delta opens it immediately even without a finite maximum. Two consecutive readings strictly below 85% with zero new kills close it. An unknown kill delta blocks recovery. Missing slots break streaks. Duplicate, older and future observations cannot advance the rule. With no finite limit, the harness accepts an independent trusted agent review. There is no browser review action.
+
+User aliases never select an incident key. The agent stream can only update its own memory warning. A user service named SSH cannot change trusted SSH evidence. This replay starts after source authorization and does not verify live socket credentials.
+
+### Phase 3A job reports
+
+The one-shot importer reads sanitized local snapshots for this host only. A reviewed protected reader must obtain evidence from the existing units and their approved outputs. It must never start a job. Native output formats and reader installation remain pending VPS verification. This path exposes no HTTP or socket submission endpoint.
+
+The only inputs are direct children of `/var/lib/vps-monitor-reports` named `clamav-freshclam-once.json`, `vps-malware-scan.json`, `vps-update-check.json` and `vps-vulnerability-audit.json`. Use a root-owned directory (0750) and root-owned regular files (0640) readable by the service group. Group or other writes, links and files over 128 KiB are rejected. Publish atomically after completion and on periodic reconciliation. Retain missed terminal runs across restarts. Withhold a snapshot when the reader cannot establish coverage. An empty array explicitly asserts that no terminal runs were observed.
+
+The [synthetic scanner snapshot](../internal/maintenance/testdata/vps-malware-scan.json) shows all required fields. Only audit runs may include an optional `packages` array. Each entry has a unique package `name` (up to 96 restricted ASCII characters) and boolean `fix_available`. Supply all affected packages, up to 256, matching both counts, or omit the array for a count-only report. Unknown keys, free text and logs are rejected. Keep the database and importer output private.
+
+- Use schema version 1. The source must match the filename stem. All times are UTC RFC 3339 with Z. The snapshot observation must be at most 15 minutes old and at most 60 seconds ahead. Historical runs can arrive inside a fresh snapshot.
+- Report timer enablement independently. Set `running_slot` to the current scheduled timestamp only while running, otherwise null. Set `grace_seconds` to measured duration plus margin (1–86399), or zero to leave overdue evaluation off until measured.
+- Supply up to 365 terminal runs. The daily Asia/Yangon times in section 7 determine `scheduled_at`. Start cannot precede that slot. Finish must be between start and observation. Exit status is 0–255. Counts are nonnegative. Use findings for detections, available updates or affected packages, and zero for a signature refresh. Only the vulnerability audit can report fixable packages, at most the affected count.
+- A complete report requires `none`. Incomplete reports require `execution`, `partial` or scan-only `decoder`. Execution errors and nonzero exits are failed except for scan exit 1 with detections. Other incomplete runs show warning even with zero detections. Completed describes execution only. Detections remain critical and fix availability raises a warning. The importer never clears incidents.
+- A fresh enabled feed without the expected result becomes overdue when the observation reaches the deadline. A running job keeps its running state with a separate overdue flag. Missing, unsafe, malformed, stale or conflicting feeds are unavailable. The latest accepted result remains visible separately.
+
+The service stores only validated terminal reports in its private `/var/lib/vps-monitor/maintenance.sqlite` (0600), separate from the test dashboard. Schema 1 keys `maintenance_runs` by source and scheduled UTC Unix second. Each source commits as one transaction. Identical repeats do nothing, conflicts roll back that batch and earlier slots cannot displace newer ones. Reconciliation covers the retained reports supplied by the reader. No run is synthesized for a gap.
+
+### Phase 3B fixture monitoring
+
+The test dashboard replays an in-memory feed for one host in acceptance order. The owner-only `GET /api/v1/security` returns service states, evidence time, coverage, health, four job statuses and a daily preview. It accepts no parameters. Private package names appear only in the detailed audit result. No web write, host command, review action or live subscription is exposed.
+
+- Trusted service observations carry only SSH and Fail2ban systemd ActiveState values and the UFW status line. Only active or confirmed inactive/failed evidence changes incidents. UFW requires an explicit active or inactive firewall status. Other input is unknown. The service reader must authenticate independently before supplying these inputs. Agent data is excluded.
+- System samples use distinct five-minute UTC slots. CPU and memory independently open one warning on the third value strictly above 90% and recover on the second consecutive value at or below 85%. A gap breaks both streaks. Optional swap usage is in bytes. Network rates use consecutive cumulative RX and TX byte counters for the same interface divided by elapsed seconds. Missing values, resets and skipped slots produce gaps. These periodic samples can miss spikes.
+- Confirmed SSH or UFW inactivity is critical. Fail2ban inactivity is a warning. Stale checks become unknown at 15 minutes and leave incidents open. Health shows the highest open severity with separate coverage. A clear but incomplete view is unknown.
+- The engine consumes accepted 3A statuses. Scanner errors, job failures and available security fixes open warnings. Confirmed malware opens a separate critical incident. Recovery requires a trusted local review after detection and a subsequent complete clean run. The test harness supplies review time independently. There is no live review integration yet.
+- The preview replays evidence strictly before the last 08:00 Asia/Yangon endpoint. The preceding 24 hours supply usage, peaks, sample coverage and security counts. Earlier unresolved incidents carry forward. The digest excludes package names. Delivery, live collection and durable incident storage remain pending.
 
 ### Timing and calculation example
 
@@ -161,6 +204,55 @@ Expand only as features arrive. v0.2 adds owner, passkeys, auth_invitations, aut
 
 The CLI names are design contracts, not commands currently installed. Use distinct HTTP routers for the web and ingestion paths. The web handler must reject ingestion even when a caller has a valid collector token. Keep mutation routes off the public listener except for the required authentication flows.
 
+### Phase 2A web reads
+
+`httpserver.NewWebServer` configures a dedicated server at `127.0.0.1:8080`. The application must supply a trusted server alias, session lookup, single-server dashboard reader and clock. The version command starts no listeners. The handler accepts only these GET requests under `/api/v1`.
+
+| Path | Query and response |
+|---|---|
+| `/overview` | No parameters. Latest system sample or null, server ID, evaluation time and freshness (missing, fresh or stale at 15 minutes). |
+| `/servers/{id}/metrics` | Require `range=1h`, `range=24h` or `range=7d` for the configured alias. Return ascending five-minute samples in `items` from the inclusive UTC start to the exclusive request time. Preserve gaps. Allow at most 13, 289 or 2017 rows including partial slots. |
+| `/alerts`, `/notifications/history`, `/audit-logs` | Return newest IDs first in `items`. Optional `limit` is 1–100, default 50. Pass the last positive ID as exclusive `before_id` for the next page. Omit payloads, credential material and provider details. |
+
+Each read looks up the SHA-256 digest of a single `__Host-vps-monitor` cookie and requires an approved, unrevoked owner session before absolute expiry. Bearer tokens and forwarded identity headers grant no access. Unregistered paths return 404 before session lookup. All responses carry `private, no-store`. Reads reject bodies and repeated or unknown parameters. Session lookup and storage share a two-second context deadline. Readers must enforce row limits at query time. Backend errors and results above the row or 1 MiB JSON cap return a generic 503.
+
+### Proposed step 1E command contract
+
+The [administrator runbook](step-1e.md) and [example TOML](../deploy/config.example.toml) specify future v0.1 interfaces. All commands below accept a trailing `--config PATH` option. Unknown commands and invalid settings must exit nonzero.
+
+- `doctor` checks settings, permissions, dependencies and enabled credential references offline before startup. It needs no existing database or socket. Disabled Slack skips webhook reads and dispatch.
+- `serve` initializes empty storage, owns the ingestion listener and runs the durable dispatcher. Bind the configured Unix socket as vps-monitor, explicitly chmod it to 0660 under the private runtime directory and signal systemd READY=1 only after storage and listener readiness. No TCP listener or administrative API in 1E.
+- `collect --config PATH --collector PATH` invokes the fixed installed executable with the configured alias, captures one bounded JSON sample, then submits it to the system endpoint with the token and one bounded same-slot retry. No DB or Slack access required.
+- `report` only queues the latest due local date in SQLite, with a bounded write wait and the same unique key on catch-up. Only the daemon sends messages.
+- `status` includes last accepted observation, freshness, incidents, pending counts and distinct slots for the last completed report window. `slack status` shows redacted delivery results. Both are read-only.
+
+### Phase 2C embedded dashboard
+
+Run the [frontend build](../README.md#start-with-the-go-application) before compiling Go. The web package embeds the generated `web/dist` tree, including Astro’s underscore-prefixed assets. The handler serves only the public, data-free page shells at `/login/`, `/invitation/`, `/overview/`, `/history/`, `/security/`, `/maintenance/`, `/alerts/` and `/deliveries/`, their assets, icon and web app manifest. Other requests go to the existing API handler. The root redirects to login.
+
+The browser requests owner data with same-origin credentials and no-store. Pages and API responses also specify no-store. There is no service worker or browser storage of readings. The client clears private content on navigation or session expiry and revalidates on return. It refreshes visible pages every minute. Invitations go in POST bodies. Browser registration and login use SimpleWebAuthn with Go verifying both ceremonies.
+
+The dashboard shows percentages, binary GiB, server-reported freshness, age and Asia/Yangon times. Chart.js draws 1-hour, 24-hour and 7-day series. Gaps break each line. Only complete five-minute slots without a sample count as missing. History also lists readings and gaps as text. Alerts and deliveries use the API cursor in groups of 25.
+
+### Phase 2B test authentication
+
+The `auth-test` command pairs the 2A router with go-webauthn and a dedicated SQLite file (`auth-test.db`, mode 0600) in a developer-owned 0700 directory. Schema version 1 initializes owner, passkeys, auth_invitations, auth_challenges, sessions and audit_logs in a transaction. Use a fresh directory independent of any operational database. Only audit history is populated for the test server. Other reads show empty or missing data.
+
+Authentication requests use Host `monitor.test` and paths under `/api/v1/auth/`. POST requires JSON, exact Origin `https://monitor.test` and at most 64 KiB. The test server shares an in-memory allowance of 30 registration and login requests per minute across clients, including finishes. Restart resets the allowance. Excess requests return 429. Authentication responses are private and excluded from caching.
+
+| Request | Contract |
+|---|---|
+| POST register/begin | Send an object with the invitation string in `invitation`. Consume its digest once within five minutes. Return creation options and set a two-minute HTTP-only ceremony cookie. |
+| POST register/finish | Send the browser credential JSON with the ceremony cookie. Require user verification and the configured RP and origin. Return pending state and an ID derived from the credential ID. No login occurs. |
+| POST login/begin | Send `{}` to obtain discoverable credential request options and a new ceremony cookie. Only the latest browser flow retains its cookie. |
+| POST login/finish | Send signed credential JSON with the cookie. Verify the owner handle, approved key, challenge, origin, RP, signature and user verification. Update the counter and rotate the session. |
+| GET session | Return absolute UTC expiry and the session-bound CSRF token to the authenticated client. |
+| POST logout | Send `{}` and the token in `X-CSRF-Token`. Invalidate the session and expire its cookie. |
+
+The server consumes a matching challenge on successful and failed verification. Cookies use Secure, HttpOnly, SameSite Strict and Path /. Session lifetime is 24 hours without sliding renewal. Store only digests of opaque cookie values and invitations. A session lookup rechecks approval. The application records event names and UTC times without tokens or assertion contents.
+
+The local CLI uses only `admin.sock` (0600) inside the private directory. The owning development account is the test administrator. Approval and rejection apply to pending keys, revocation removes associated sessions, and forced logout removes all sessions and challenges. Recovery revokes pending and approved keys, clears sessions, invitations and challenges, and issues one new invitation atomically. See the [test instructions](../README.md#phase-2b-passkey-test-server). Production administrative identity separation and origin selection remain deployment work.
+
 ### Enrollment, login and recovery
 
 1. Finalize the public origin `https://monitor.htooaunglynn.uk` and relying party ID `monitor.htooaunglynn.uk` before production enrollment. Use a separate test origin and database in development.
@@ -201,7 +293,27 @@ Build a reviewed commit in CI without production credentials. Verify the artifac
 
 Use explicit calendar time zones. Allow a missed daily run to catch up once with its date key. Do not backfill missed measurements with current values. Prevent overlapping collectors. A stalled agent must not block host metrics. Record pressure stall information, effective cgroup limits, swap and out-of-memory events where readable. Mark unsupported readings unavailable.
 
+### Phase 5B independent heartbeat
+
+A separate local oneshot reads monitor.sqlite through a read-only connection. Schema v1 records UTC slots, so the sender requires a committed row for the configured server, source `system`, mount `/` and **current** five-minute slot. It trusts the authorized host writer to validate observation time. The timer runs two minutes after each slot starts. Late writes can miss that check-in. Earlier slots, agent data, web availability and completed backups cannot substitute. The 15-minute external alarm interval is measured from the receiver's last acceptance. Check-ins never update measurement freshness.
+
+Each private channel directory contains a single HTTPS URL in receiver.url and a locally generated last-attempt file. A directory lock and atomic synced replacement reserve one attempt per slot before network I/O. A duplicate invocation exits successfully without resending. A missing sample, invalid channel or failed request exits nonzero. Crashes and timeouts can cost a check-in. Wait for a new slot instead of replaying. The empty POST carries no metrics, labels or host identifiers in its body or custom headers. The receiver sees the configured URL, network metadata and timing. Require a direct 2xx within five seconds. Redirects are refused and provider errors are redacted.
+
+Keep the channel outside the backup tree. Disable check-ins during restore until a new live slot exists. The independent receiver owns the critical alarm and recovery via a separate route. See the [test procedure](outage-test.md).
+
 ## 8. Backup, capacity and recovery
+
+### Phase 5A local commands
+
+The standalone history schema v1 uses integer Unix seconds in UTC. It implements a single-host subset of section 5 with a fixed backup rule, a pending incident outbox and one settings row holding a known marker, public recipient, companion flags and last successful Myanmar date. The fixture dashboard, live ingestion and Slack dispatch are separate. Each configured database must be present. A directory lock serializes local maintenance commands.
+
+At 05:00 each SQLite file gets a consistent VACUUM INTO snapshot in private staging. Concurrent writes across files can give different snapshot times. Check integrity, foreign keys, version, expected columns and the monitor marker before streaming a tar archive through age X25519. Budget local space for the snapshots and encrypted archive. Only ciphertext goes to the destination. The template expects an independently mounted filesystem at /mnt/offsite with a dedicated private vps-monitor subdirectory **only on the mount**. Leave the underlying mount point empty so a missing mount fails closed. The CLI cannot determine physical independence. Require reliable file and directory sync, hard links for same-day replacements and atomic rename.
+
+Read back the temporary transfer and compare SHA-256 with the local encrypted stream before publication. Reserve monitor-YYYY-MM-DD.tar.age names for this one host. A successful same-day rerun replaces that date. Keep the newest seven daily names after publication. A failed backup opens one critical incident and queues a pending notification. The next successful transfer closes it and queues recovery. Monitor job exits independently because an inaccessible monitor database cannot record its own failure.
+
+At 05:30 pruning requires a successful backup on the same Myanmar date and no open backup incident. Fold only slots strictly older than 30 days into UTC hours by server, source, mount and metric. CPU, memory usage and disk usage are percentages. Each batch checks the expected sample count per group before deleting up to 500 raw rows in that transaction. Later batches merge partial hours by adding sums and counts. Retain an hour until its end reaches the 365-day cutoff. Security reports, scheduled maintenance, audit events and resolved alerts expire strictly beyond 365 days. Sent notifications expire strictly beyond 90 days. Retain unresolved incidents, unsent work and referenced alerts. Earlier committed batches survive a later error and reruns resume from remaining rows.
+
+### Capacity and recovery targets
 
 At five-minute intervals one host produces 288 scheduled records per day and 8,640 per 30 days. At an illustrative 2 KiB each this is 16.875 MiB before indexes, queue, WAL, logs or backup copies. Benchmark with generated history. Target idle Go RSS under 50 MiB, normal RSS under 100 MiB, idle CPU under 1% of one core and ordinary collection under five seconds. Measure tunnel overhead separately.
 

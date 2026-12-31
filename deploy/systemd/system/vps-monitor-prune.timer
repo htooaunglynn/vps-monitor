@@ -1,0 +1,10 @@
+[Unit]
+Description=Run daily VPS Monitor prune at 05:30 Myanmar time
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 Asia/Yangon
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,25 @@
+[Unit]
+Description=VPS Monitor collect
+Requires=vps-monitor.service
+After=vps-monitor.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30s
+TimeoutStopSec=5s
+RestrictAddressFamilies=AF_UNIX
+ExecStart=/usr/local/lib/vps-monitor/vps-monitor collect --config /etc/vps-monitor/config.toml --collector /usr/local/lib/vps-monitor/collectors/metrics.sh
+InaccessiblePaths=/var/lib/vps-monitor
+User=vps-monitor
+Group=vps-monitor
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

@@ -1,0 +1,34 @@
+# Proposed v0.1 contract. Install as /etc/vps-monitor/config.toml.
+server_id = "arch-dev"
+timezone = "Asia/Yangon"
+database = "/var/lib/vps-monitor/monitor.sqlite"
+raw_retention_days = 30
+completed_delivery_retention_days = 90
+
+[ingestion.system]
+socket = "/run/vps-monitor/ingest.sock"
+socket_mode = "0660"
+peer_user = "vps-monitor"
+token_file = "/etc/vps-monitor/system.token"
+slot_seconds = 300
+max_body_bytes = 16384
+max_age_seconds = 900
+max_future_seconds = 60
+stale_after_seconds = 900
+
+[disk]
+mount = "/"
+warning_above_percent = 85
+critical_above_percent = 95
+recover_at_or_below_percent = 80
+
+[report]
+# Keep aligned with vps-monitor-report.timer.
+daily_local_time = "08:00"
+
+[slack]
+enabled = false
+daily_webhook_file = "/etc/vps-monitor/daily.webhook"
+incident_webhook_file = "/etc/vps-monitor/incident.webhook"
+timeout_seconds = 10
+retry_minutes = [1, 5, 15, 60]

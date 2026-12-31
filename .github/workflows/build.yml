@@ -1,0 +1,76 @@
+name: Build reviewed VPS Monitor release
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed full commit SHA at the tip of main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.revision == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build embedded dashboard
+        working-directory: web
+        env:
+          ASTRO_TELEMETRY_DISABLED: '1'
+        run: |
+          npm exec --yes --package=node@26.14.0 --package=pnpm@11.25.0 -- bash -ec '
+            pnpm install --frozen-lockfile
+            pnpm check
+            pnpm build
+          '
+      - name: Test and stage Linux amd64 release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go vet ./...
+          go test -p 1 -count=1 ./...
+          bash -n collectors/system/metrics.sh
+          python3 -c 'import tomllib; tomllib.load(open("deploy/config.example.toml", "rb"))'
+          stage=$(mktemp -d)
+          go build -trimpath -buildvcs=true -o "$stage/vps-monitor" ./cmd/vps-monitor
+          go version -m "$stage/vps-monitor" | grep -F "vcs.revision=$GITHUB_SHA"
+          if "$stage/vps-monitor" invalid-command; then
+            echo 'Refusing to release a binary that accepts unknown commands' >&2
+            exit 1
+          fi
+          cp collectors/system/metrics.sh deploy/config.example.toml "$stage/"
+          cp deploy/systemd/system/vps-monitor{.service,-{collect,report,backup,prune,heartbeat@}.{service,timer}} "$stage/"
+          printf '%s\n' "$GITHUB_SHA" > "$stage/REVISION"
+          # Validate dependencies on the runner without installing the binary.
+          units=$(mktemp -d)
+          cp "$stage"/*.{service,timer} "$units/"
+          sed -i "s|^ExecStart=/usr/local/lib/vps-monitor/vps-monitor |ExecStart=$stage/vps-monitor |" "$units"/*.service
+          systemd-analyze verify --man=no "$units"/*.{service,timer}
+          tar -C "$stage" -czf vps-monitor-linux-amd64.tar.gz .
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          create-storage-record: false
+          subject-path: vps-monitor-linux-amd64.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vps-monitor-linux-amd64-${{ github.sha }}
+          path: vps-monitor-linux-amd64.tar.gz
+          if-no-files-found: error

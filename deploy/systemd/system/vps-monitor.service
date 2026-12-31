@@ -1,0 +1,30 @@
+[Unit]
+Description=VPS Monitor local ingestion and notification worker
+StartLimitIntervalSec=5min
+StartLimitBurst=4
+
+[Service]
+Type=notify
+ExecStart=/usr/local/lib/vps-monitor/vps-monitor serve --config /etc/vps-monitor/config.toml
+RuntimeDirectory=vps-monitor
+RuntimeDirectoryMode=0750
+StateDirectory=vps-monitor
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=30s
+TimeoutStopSec=20s
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+User=vps-monitor
+Group=vps-monitor
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

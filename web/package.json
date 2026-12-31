@@ -1,0 +1,25 @@
+{
+  "name": "vps-monitor-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "build": "astro build",
+    "check": "astro check",
+    "test": "playwright test --workers=1"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@lucide/astro": "^1.96.0",
+    "@simplewebauthn/browser": "^14.2.0",
+    "astro": "^7.5.5",
+    "chart.js": "^4.6.4"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@playwright/test": "^1.66.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-astro": "^1.1.2",
+    "typescript": "^6.0.3"
+  }
+}

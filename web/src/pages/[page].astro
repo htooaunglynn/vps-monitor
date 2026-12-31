@@ -1,0 +1,321 @@
+---
+import {
+  LayoutDashboard,
+  ShieldCheck,
+  CalendarClock,
+  ChartNoAxesCombined,
+  Bell,
+  Send,
+  LogOut,
+  FingerprintPattern,
+  KeyRound,
+  RefreshCw,
+  Cpu,
+  MemoryStick,
+  HardDrive,
+  Server,
+  Clock3,
+  ArrowRight,
+} from "@lucide/astro";
+import "../style.css";
+
+export function getStaticPaths() {
+  return [
+    "login",
+    "invitation",
+    "overview",
+    "history",
+    "workloads",
+    "security",
+    "maintenance",
+    "alerts",
+    "deliveries",
+  ].map((page) => ({ params: { page } }));
+}
+const { page } = Astro.params;
+const nav = [
+  ["overview", "Overview", LayoutDashboard],
+  ["history", "History", ChartNoAxesCombined],
+  ["workloads", "Workloads", MemoryStick],
+  ["security", "Security", ShieldCheck],
+  ["maintenance", "Maintenance", CalendarClock],
+  ["alerts", "Alerts", Bell],
+  ["deliveries", "Deliveries", Send],
+] as const;
+const login = page === "login";
+const guest = login || page === "invitation";
+const metrics = page === "overview" || page === "history";
+const title = guest
+  ? login
+    ? "Sign in"
+    : "Add a passkey"
+  : page === "history"
+    ? "Resource history"
+    : nav.find(([path]) => path === page)?.[1];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b1016" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" />
+    <title>{title} · VPS Monitor</title>
+  </head>
+  <body data-page={page}>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href={guest ? "/login/" : "/overview/"}>
+          <img src="/icon.svg" width="32" height="32" alt="" />
+          VPS Monitor
+        </a>
+        {!guest && (
+          <>
+            <nav aria-label="Monitor">
+              {nav.map(([path, label, Icon]) => (
+                <a
+                  href={"/" + path + "/"}
+                  aria-current={path === page ? "page" : undefined}
+                >
+                  <Icon size={17} />
+                  {label}
+                </a>
+              ))}
+            </nav>
+            <button id="logout">
+              <LogOut size={16} />
+              Sign out
+            </button>
+          </>
+        )}
+      </div>
+    </header>
+    <noscript>
+      Enable JavaScript to use passkeys and load private readings.
+    </noscript>
+    {guest ? (
+      <main class="entry">
+        <section class="access panel">
+          <div class="art" aria-hidden="true">
+            <svg viewBox="0 0 420 180" width="420" height="180" fill="none">
+              <defs>
+                <linearGradient id="top" x2="1" y2="1">
+                  <stop stop-color="#377568" />
+                  <stop offset="1" stop-color="#102733" />
+                </linearGradient>
+                <pattern
+                  id="grid"
+                  width="72"
+                  height="36"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <path
+                    d="M0 18 36 0 72 18 36 36Z"
+                    stroke="#66edbe"
+                    opacity=".14"
+                  />
+                </pattern>
+              </defs>
+              <rect width="420" height="180" fill="url(#grid)" />
+              <path
+                d="M0 90h69l73 36 68-33 108 52 102-50M36 0l108 54m169 1L420 2"
+                stroke="#66edbe"
+                opacity=".6"
+              />
+              {[90, 62, 34].map((y) => (
+                <g
+                  transform={"translate(210 " + y + ")"}
+                  stroke="#78ebc1"
+                  stroke-linejoin="round"
+                >
+                  <path d="M-62 14v18l62 30 62-30V14" fill="#0c1f28" />
+                  <path d="M0-16 62 14 0 44-62 14Z" fill="url(#top)" />
+                  <path d="M0 44v18M-50 28l23 11" />
+                  <circle cx="46" cy="30" r="2" fill="#66edbe" />
+                  <circle cx="36" cy="35" r="2" />
+                </g>
+              ))}
+              <path
+                d="M188 18l10 5 11-15-1 19 10-12 12 6"
+                stroke="#8dffde"
+                stroke-width="2.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+          <div class="form">
+            <h1>{title}</h1>
+            <p>
+              {login
+                ? "Use your approved passkey to view server activity."
+                : "Enter the five-minute invitation from the local console."}
+            </p>
+            <form id="access" autocomplete="off" method="post">
+              {!login && (
+                <label>
+                  Invitation code
+                  <input
+                    type="password"
+                    id="invite"
+                    autocomplete="off"
+                    required
+                    maxlength="43"
+                    minlength="43"
+                  />
+                </label>
+              )}
+              <button class="primary">
+                {login ? <FingerprintPattern /> : <KeyRound />}
+                {login ? "Sign in with passkey" : "Create passkey"}
+              </button>
+            </form>
+            <p id="message" role="status"></p>
+            <a href={login ? "/invitation/" : "/login/"}>
+              {login ? "Use an invitation" : "Back to sign in"}{" "}
+              <ArrowRight size={15} />
+            </a>
+          </div>
+        </section>
+      </main>
+    ) : (
+      <main class="wrap">
+        <div class="heading">
+          <h1>{title}</h1>
+          <button id="refresh">
+            <RefreshCw size={15} />
+            Refresh
+          </button>
+        </div>
+        <p id="message" role="status">
+          Loading…
+        </p>
+        <div id="private" hidden>
+          <div class="meta">
+            <span>
+              <Server size={16} />
+              <b id="server"></b>
+            </span>
+            <strong id="freshness"></strong>
+            <span>
+              <Clock3 size={15} />
+              <span id="age"></span>
+            </span>
+          </div>
+          {metrics ? (
+            <>
+              <div class="cards">
+                {(
+                  [
+                    ["CPU", Cpu],
+                    ["Memory", MemoryStick],
+                    ["Root disk /", HardDrive],
+                  ] as const
+                ).map(([label, Icon]) => (
+                  <article class="panel">
+                    <h2>
+                      <Icon size={18} />
+                      {label}
+                    </h2>
+                    <b>—</b>
+                    <meter aria-label={label} min="0" max="100" hidden></meter>
+                    <small></small>
+                  </article>
+                ))}
+              </div>
+              <section class="panel trends">
+                <div class="heading">
+                  <h2>Resource usage</h2>
+                  <div role="group" aria-label="History range">
+                    {["1h", "24h", "7d"].map((r) => (
+                      <button data-range={r} aria-pressed={r === "24h"}>
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {page === "history" && (
+                  <div role="group" aria-label="Trend">
+                    <button data-trend="usage" aria-pressed="true">
+                      Usage
+                    </button>
+                    <button data-trend="swap" aria-pressed="false">
+                      Swap
+                    </button>
+                    <button data-trend="network" aria-pressed="false">
+                      Network
+                    </button>
+                  </div>
+                )}
+                <div class="legend">
+                  <span>CPU</span>
+                  <span>Memory</span>
+                  <span>Root disk</span>
+                </div>
+                <div class="plot">
+                  <canvas
+                    aria-label="Resource usage in percent over time"
+                    role="img"
+                  ></canvas>
+                  <p id="empty">No samples in this period</p>
+                </div>
+                <div class="caption">
+                  <span id="coverage"></span>
+                  <span>5 min samples · Myanmar time</span>
+                </div>
+              </section>
+              {page === "history" && (
+                <>
+                  <p>
+                    Periodic samples can miss spikes. Network rates are interval
+                    averages. Gaps include counter resets and missing readings.
+                  </p>
+                  <details class="panel">
+                    <summary>Sample details</summary>
+                    <div id="samples"></div>
+                  </details>
+                </>
+              )}
+            </>
+          ) : page === "workloads" ? (
+            <>
+              <div id="sources" class="cards"></div>
+              <section class="panel trends">
+                <h2>Memory · Last 24 hours</h2>
+                <div class="legend"></div>
+                <div class="plot">
+                  <canvas role="img" aria-label="Host and agent memory"></canvas>
+                  <p id="empty">No samples in this period</p>
+                </div>
+                <div class="caption">
+                  <span id="coverage"></span>
+                  <span>5 min slots · Myanmar time</span>
+                </div>
+              </section>
+              <div id="checks"></div>
+            </>
+          ) : page === "security" || page === "maintenance" ? (
+            <div id="checks"></div>
+          ) : (
+            <section class="panel records">
+              <h2>
+                {page === "alerts"
+                  ? "Incident history"
+                  : "Notification history"}
+              </h2>
+              <div id="rows"></div>
+              <button id="more" hidden>
+                Load older
+              </button>
+            </section>
+          )}
+        </div>
+      </main>
+    )}
+    <script>
+      import "../client";
+    </script>
+  </body>
+</html>

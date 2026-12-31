@@ -130,14 +130,19 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 
 **Goal.** Read private history on Mac and iPhone while keeping ingestion and administration local.
 
+Use the [phase 2D runbook](step-2d.md) for publication gates, device verification and rollback. Live checks remain pending.
+
 - [ ] Confirm the final hostname, exposure choice and recovery access. Verify the existing provider firewall and local rules before publishing. Retain Cloudflare DNS and leave existing mail, web and SSH records unchanged.
-- [ ] Build static Astro pages for login, invitation, overview, resource history, alerts and delivery status. Display units, source age, gaps and last update. Add an installable manifest without caching private data.
-- [ ] Embed the generated assets in Go. Add bounded read APIs with owner authorization. Test empty data, loading, stale history, expired sessions and connection errors.
-- [ ] Add the owner and authentication migrations. Implement five-minute single-use invitations, pending credentials, protected local approval, verified login and 24-hour sessions. Record audit events without secret values.
-- [ ] Exercise recovery on a test origin. Try an expired invitation, replayed challenge, unapproved credential, wrong origin, revoked session and forced logout. Verify login rate limiting and cross-site request protection.
-- [ ] Verify the web router has no ingestion or control routes, including with valid local credentials. Bind only to 127.0.0.1:8080. Check private responses are excluded from caches.
+- [x] Build static Astro pages for login, invitation, overview, resource history, alerts and delivery status. Display units, source age, gaps and last update. Add an installable manifest without caching private data.
+- [x] Embed the generated assets in Go. Add bounded read APIs with owner authorization. Test empty data, loading, stale history, expired sessions and connection errors.
+- [x] In the isolated test database, add the owner and authentication migrations. Implement five-minute single-use invitations, pending credentials, protected local approval, verified login and 24-hour sessions. Record audit events without secret values.
+- [x] Exercise recovery on the test origin with a synthetic authenticator. Try an expired invitation, replayed challenge, unapproved credential, wrong origin, revoked session and forced logout. Verify login rate limiting and cross-site request protection.
+- [x] Verify the isolated 2A router on 127.0.0.1:8080 with synthetic owner sessions, bounded reads, no-store headers and 404 responses for ingestion and control paths.
+- [x] Connect the test server to persistent sessions and audit history. Verify the local socket and web listener together.
+- [ ] Connect operational history and repeat isolation checks with valid collector credentials in the integrated service.
 - [ ] After local safeguards pass, configure the tunnel for the chosen hostname. Verify signed-out privacy externally. Register through the real HTTPS origin, approve locally and verify both devices. Record whether a synchronized credential was used.
-- [ ] Test a narrow iPhone viewport, a desktop browser, screen rotation, keyboard navigation, readable status labels and charts with missing measurements.
+- [x] Verify desktop and 320 px phone layouts, landscape rotation, keyboard navigation, stale labels, history gaps and virtual passkey login in Playwright Chromium.
+- [ ] Verify physical iPhone and Mac layouts and passkeys on the approved HTTPS origin.
 
 **Exit evidence.** Capture sanitized route test results, actual device results, credential revocation and successful recovery. Verify the first release still collects while the tunnel is stopped.
 
@@ -148,12 +153,15 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 **Goal.** Show what actually ran, what failed and what the owner should inspect.
 
 - [ ] Check all four timer names and execution identities against architecture section 7. Confirm automatic runs using service results and timestamps. Investigate the earlier scanner decoder error with private operational evidence.
-- [ ] Define a small report contract with source, scheduled run ID, start and finish times, exit status, counts, error category and completeness. Store no raw log bodies.
+- [x] Define a small [report contract](architecture.md#phase-3a-job-reports) with source, scheduled run ID, start and finish times, exit status, counts, error category and completeness. Store no raw log bodies.
 - [ ] Install reviewed root-owned readers for allowlisted sources only. Keep helper paths fixed. Reject agent submissions to privileged routes.
-- [ ] Import each result once. Reconcile missed events after a restart. Distinguish enabled, running, completed, failed, overdue and unavailable. Establish a grace period from measured job duration.
-- [ ] Add SSH, UFW and Fail2ban checks. Test service failures with fixtures. Never disable real SSH or firewall protection to perform a test.
-- [ ] Add swap and network trends with counter reset handling. Add sustained CPU and memory rules and recovery counters. Label periodic sample limitations.
-- [ ] Add pages and daily report sections for security, affected packages, fix availability, service status and maintenance. Keep package details out of Slack.
+- [x] Import retained summaries once per source and scheduled run. Verify restart reconciliation, conflicts, scanner warnings, unpatched findings and separate job states with isolated fixtures.
+- [ ] Measure each job duration and configure grace periods. Verify live reconciliation for all four feeds.
+- [x] Add SSH, UFW and Fail2ban checks for protected observations. Test service failures with fixtures. Never disable real SSH or firewall protection to perform a test.
+- [x] Add swap and network trends with counter reset handling. Add sustained CPU and memory rules and recovery counters. Label periodic sample limitations.
+- [x] Add fixture dashboard pages and daily report sections for security, affected packages, fix availability, service status and maintenance. Keep package details out of Slack.
+
+- [ ] Connect verified readers and persistent incident history to the dashboard and delivery worker. Validate owner review and recovery outside fixtures.
 
 **Exit evidence.** Show one verified automatic result per job or mark that integration pending. Test zero detections with a scanner error, a finding without a patch, a missed run, a delayed duplicate and a successful recovery. None may be silently converted to healthy.
 
@@ -163,11 +171,15 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 
 **Goal.** Distinguish service problems, development account pressure and missing user telemetry.
 
+**4B local evidence.** The [workload view](architecture.md#phase-4b-workloads) passed desktop and mobile browser checks. In the isolated replay, six host samples and three agent samples left the agent stale after three missed intervals. Two fresh low readings closed only the agent warning. A forged user recovery left SSH critical. A live timer pause and cross-scope socket rejection still need the receiver.
+
+**4A local evidence.** The [agent collector and sender](architecture.md#phase-4a-agent-observations) have synthetic coverage for account and parent limits, PSI, OOM changes, selected workloads and separate credentials. Run `bash collectors/user/test.sh`. Live Linux checks, receiver authorization and rotation tests remain open.
+
 - [ ] Read the effective cgroup path and current limits. Collect memory usage, high and maximum settings, swap, pressure and changes to out-of-memory counters. Display unlimited values explicitly.
 - [ ] Read only expected user service and rootless Docker state under agent. Capture safe aliases, state and restart counts where available. Do not forward mounts, environment, command lines or developer files.
 - [ ] Give the user collector a separate credential. Validate the user scope and rotate it without affecting privileged readers. Treat user reports as advisory even with a valid token.
 - [ ] Install the user timer and verify behavior after logout and reboot. Document any dependency on the user manager before changing its configuration.
-- [ ] Build the workload view with host and agent timelines, effective limits and independent source ages. Show stale Docker status separately from confirmed Docker failure.
+- [x] Build the workload view with host and agent timelines, effective limits and independent source ages. Show stale Docker status separately from confirmed Docker failure.
 - [ ] Simulate a paused user collector in a disposable environment for three intervals. Confirm host samples continue, agent status becomes stale and a forged user recovery cannot clear a root incident.
 
 **Exit evidence.** Record independent host and user sample counts, a rejected cross-scope request and a user-feed recovery. Avoid resource exhaustion experiments on the live VPS.
@@ -179,11 +191,14 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 **Goal.** Demonstrate that history can be recovered and that a stopped monitor is detectable elsewhere.
 
 - [ ] Select a private offsite destination, independent heartbeat receiver and separate alert path. Confirm operating cost, access controls, recovery key location and data sent to each service.
-- [ ] Create the 05:00 consistent backup, verify integrity and a known record, encrypt and transfer. Keep seven verified daily copies. Simulate a transfer failure and preserve the last usable copy.
-- [ ] At 05:30 build hourly rows and validate counts before pruning. Test exact retention boundaries, partial hours, failed aggregation and open incidents. Use generated history spanning more than a year.
+- [x] In isolated 5A tests with a temporary destination, create the 05:00 consistent backup, verify integrity and a known record, encrypt and transfer. Keep seven verified daily copies. Simulate a transfer failure and preserve the last usable copy.
+- [x] In generated 5A tests, exercise the 05:30 job to build hourly rows and validate counts before pruning. Test exact retention boundaries, partial hours, failed aggregation and open incidents. Use generated history spanning more than a year.
+- [ ] Validate the systemd timers on Linux and verify transfer to the selected independent mount. Confirm backup alert delivery once dispatch is connected.
 - [ ] Restore a copy offline with notifications blocked. Check schema, counts, missing credentials, invalidated sessions and stale queue entries. Record the recovered timestamp and elapsed time against the 24-hour loss and 60-minute recovery targets.
-- [ ] Send a minimal check-in every five minutes only while fresh data is being durably recorded. Suppress a test check-in path for 15 minutes. Confirm an independent alert and recovery without stopping the VPS.
-- [ ] Measure Go memory and CPU at idle and during normal history queries. Record collection duration, SQLite size, WAL growth, backup size and tunnel overhead separately. Compare with architecture section 8.
+- [x] Test the 5B sender against committed current host slots, failed writes, missed intervals and recovery using a loopback receiver. Provide a five-minute timer template.
+- [ ] After live ingestion and provider selection, follow the [outage test](outage-test.md) to confirm the independent 15-minute alert and recovery. Use the [offline restore](offline-restore.md) and [rollback](rollback.md) runbooks for the owner rehearsals.
+- [x] Run the [5C generated-data benchmark](capacity.md) for CPU, RSS, history query latency, SQLite size, WAL growth and encrypted backup size. Record the local baseline.
+- [ ] Owner to complete the [release readiness checklist](release-readiness.md), including live Go CPU and RSS, history queries, collection duration, storage, backup and separate tunnel measurements against architecture section 8.
 - [ ] Rehearse a failed release and rollback with a copy of the database. Review permissions, redaction, revoked credentials, unsupported inputs and public route isolation.
 - [ ] Repeat the Mac and iPhone workflows after restoration. Document known limitations, deployed revision, recovery steps and any unresolved risks.
 

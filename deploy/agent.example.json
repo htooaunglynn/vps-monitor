@@ -1,0 +1,5 @@
+{
+  "server_id": "arch-dev",
+  "services": {"engine": "docker.service"},
+  "containers": {"worker": "example-worker"}
+}

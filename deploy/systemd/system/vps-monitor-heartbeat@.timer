@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a committed host sample every five minutes (%i)
+
+[Timer]
+OnCalendar=*-*-* *:02/5:00 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
