@@ -1,0 +1,62 @@
+#!/usr/bin/bash
+# VPS Monitor | curl -qfsSL https://htooaunglynn.github.io/vps-monitor/ | bash
+# Publish a get.sh asset with each release. The release owns its upgrade policy.
+set -euo pipefail
+export PATH=/usr/bin:/bin LC_ALL=C
+umask 077
+
+fail() { printf 'VPS Monitor: %s\n' "$*" >&2; exit 1; }
+
+fetch() {
+    curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize "$1" "$2" -o "$3"
+}
+
+# Include release candidates. Never fall back to an older installer on errors.
+select_installer() {
+    jq -esr '
+        add | map(select(.draft == false and .published_at != null))
+        | max_by([.published_at, .id])
+        | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?\\z"))
+        | .tag_name as $tag
+        | [.assets[] | select(.name == "get.sh" and .state == "uploaded")]
+        | select(length == 1) | .[0].digest
+        | select(test("^sha256:[0-9a-f]{64}\\z"))
+        | [$tag, ltrimstr("sha256:")] | @tsv
+    ' "$@"
+}
+
+main() {
+    [[ -t 1 && $(uname -sm) == 'Linux x86_64' && -f /etc/arch-release && -d /run/systemd/system ]] ||
+        fail 'Use an interactive Arch Linux x86-64 terminal with systemd.'
+    local -a admin=()
+    local repo=htooaunglynn/vps-monitor answer page count selection tag digest
+    if (( EUID != 0 )); then
+        command -v sudo >/dev/null || fail 'Use an account with sudo access.'
+        admin=(sudo)
+    fi
+    if ! command -v jq >/dev/null; then
+        read -r -p 'Install jq from Arch to check GitHub releases? [y/N] ' answer </dev/tty
+        [[ $answer == [yY] ]] || fail 'jq is required to select the latest release.'
+        "${admin[@]}" pacman -S --needed jq </dev/tty
+    fi
+
+    work=$(mktemp -d /tmp/vps-monitor-release.XXXXXXXX)
+    trap 'rm -rf -- "$work"' EXIT
+    for ((page=1; page<=10; page++)); do
+        fetch 8388608 "https://api.github.com/repos/$repo/releases?per_page=100&page=$page" "$work/$page.json" ||
+            fail 'Cannot read GitHub releases. Check connectivity or API limits.'
+        count=$(jq -er 'select(type == "array") | length' "$work/$page.json") || fail 'Invalid release list.'
+        if (( count < 100 )); then break; fi
+    done
+    (( page <= 10 )) || fail 'Could not check the complete release list.'
+    selection=$(select_installer "$work"/*.json) || fail 'Latest release lacks a supported get.sh and SHA-256 digest.'
+    IFS=$'\t' read -r tag digest <<< "$selection"
+    printf 'VPS Monitor %s\n' "$tag"
+    fetch 1048576 "https://github.com/$repo/releases/download/$tag/get.sh" "$work/get.sh" ||
+        fail 'Cannot download the release installer.'
+    printf '%s  %s\n' "$digest" "$work/get.sh" | sha256sum --check --status ||
+        fail 'Installer checksum mismatch. Stopping.'
+    /usr/bin/bash "$work/get.sh" </dev/tty
+}
+
+main
