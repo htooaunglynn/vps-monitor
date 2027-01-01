@@ -2,7 +2,7 @@
 
 **Live verification pending.** Require reviewed code, passing isolated T01–T03 tests and a successful [manual build](../.github/workflows/build.yml) for the exact reviewed revision. Before attestation the workflow checks binary metadata, unit definitions and archive contents, then exercises the [command contract](architecture.md#step-1e-command-contract) using fixtures and a mock readiness socket. The owner still needs to verify provenance, permissions, timers and delivery on the target host.
 
-Use a separate trusted administrator login on the VPS, outside the development tree. Run blocks individually in the same Bash session. Stop on errors or unexpected output. Keep evidence private and redact operational details. Never execute the release as root. No package installation, tunnel, user manager changes or maintenance jobs are needed here.
+Use a separate trusted administrator login on the VPS, outside the development tree. Run blocks individually in the same Bash session. Stop on errors or unexpected output. Keep evidence private and redact operational details. Never run the application or collector as root. The optional [first-install command](../README.md#one-command-installation) runs only the verified installer with administrative privileges. No package installation, tunnel, user manager changes or maintenance jobs are needed here.
 
 ## 1. Check the host and source without sudo
 
@@ -42,7 +42,7 @@ sha256sum "$archive"
 tar -tvzf "$archive"
 ```
 
-[Verification options](https://cli.github.com/manual/gh_attestation_verify) bind the archive to the repository, workflow and reviewed source. Stop if unavailable or unsuccessful. A matching checksum alone is insufficient. Expect only the directory and twenty-five regular files below, without links, nested paths or extra entries. Retain the verified archive, SHA, digest, run ID and provenance in private release records outside temporary storage.
+[Verification options](https://cli.github.com/manual/gh_attestation_verify) bind the archive to the repository, workflow and reviewed source. Stop if unavailable or unsuccessful. A matching checksum alone is insufficient. Expect only the directory and twenty-six regular files below, without links, nested paths or extra entries. Retain the verified archive, SHA, digest, run ID and provenance in private release records outside temporary storage.
 
 ```bash
 mkdir release
@@ -55,7 +55,7 @@ jobs=(vps-monitor-collect.service vps-monitor-report.service)
 # Review later phase templates separately. Do not install them with phase 1E.
 later=(vps-monitor-{backup,prune,heartbeat@,agent,reconcile}.{service,timer}
        vps-monitor-{dashboard,users}.service agent-metrics.sh send.sh memory.jq agent.example.json)
-for f in REVISION vps-monitor metrics.sh config.example.toml "${units[@]}" "${later[@]}"; do
+for f in REVISION install.sh vps-monitor metrics.sh config.example.toml "${units[@]}" "${later[@]}"; do
   test -f "$f"
   test ! -L "$f"
 done

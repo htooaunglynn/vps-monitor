@@ -6,6 +6,18 @@ A personal monitor for one Arch Linux development VPS. Its purpose is to help th
 - When did the problem start, and when was the last reliable reading?
 - Which condition needs attention now?
 
+## One-command installation
+
+For a fresh Arch Linux x86-64 VPS with systemd, open the [v1.0.0-rc.1 prerelease](https://github.com/htooaunglynn/vps-monitor/releases/tag/v1.0.0-rc.1) and copy the checksum-pinned command into a trusted administrator terminal. Review [install.sh](deploy/install.sh) first. The command downloads the archive, checks the published digest before extraction and runs the installer from root-owned temporary storage. Use the [provenance checks](docs/step-1e.md#1-check-the-host-and-source-without-sudo) to independently verify the Actions build. No Go or Node installation is required on the VPS.
+
+The interactive installer requires Bash, sudo, curl, GNU coreutils, tar, gzip, OpenSSL, awk, procps-ng, util-linux, shadow and synchronized time. It can install missing jq with permission. It creates the non-login account, token, private storage, executable, collector and systemd units, runs the offline preflight and verifies a first sample. Accept the defaults and confirm installation for host monitoring and the daily report timer. Slack delivery stays disabled until selected. Check the version with `vps-monitor --version`.
+
+Optional prompts configure the loopback dashboard, separate Slack webhooks, protected report reconciliation, agent monitoring, encrypted backups and independent HTTPS check-ins. Enter secrets only at the hidden prompts. Review the [prerequisites](docs/optional-services.md) before selecting these options. The installer does not publish DNS, configure a tunnel, enroll passkeys, create upstream reports, mount storage or provide external accounts. The agent option monitors memory and docker.service with no containers selected. Verify group membership and the next user slot after login. Backup requires a separate mount at /mnt/offsite and a new vps-monitor subdirectory. A first backup must succeed before scheduling pruning.
+
+Existing installations are refused. Use the [upgrade and rollback procedure](docs/step-1e.md#2-existing-installation-only). On activation failure, the installer attempts to stop new units and retains files and data for diagnosis. Review any partial installation before retrying. No check in the installer establishes the [live release criteria](docs/release-readiness.md).
+
+## Manual setup
+
 **Start with the [v0.1 VM setup](#set-up-v01-on-an-arch-linux-vm).** The first usable service collects CPU, memory and root disk readings every five minutes, stores them in SQLite and queues disk alerts and a daily report. It uses a private Unix socket. No public port, DNS change or tunnel is required.
 
 ## Implementation progress
@@ -64,10 +76,10 @@ pnpm --dir web build
 go run ./cmd/vps-monitor
 ```
 
-If you use another checkout, start from its root. The module command should print `vps-monitor`. The last confirmed application output was
+If you use another checkout, start from its root. The module command should print `vps-monitor`. The development command prints
 
 ```text
-VPS Monitor v0.1.0-dev
+VPS Monitor dev
 ```
 
 The default command exits after printing the version. Use the test server below to run the dashboard.

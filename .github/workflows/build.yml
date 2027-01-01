@@ -47,6 +47,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           go vet ./...
           go test -p 1 -count=1 ./...
+          bash -n deploy/install.sh
+          bash tests/release/installer_test.sh
           bash -n collectors/system/metrics.sh
           bash tests/collectors/metrics_test.sh
           bash collectors/user/test.sh
@@ -54,7 +56,8 @@ jobs:
           python3 -c 'import tomllib; tomllib.load(open("deploy/config.example.toml", "rb"))'
           umask 022
           stage=$(mktemp -d)
-          go build -trimpath -buildvcs=true -o "$stage/vps-monitor" ./cmd/vps-monitor
+          go build -trimpath -buildvcs=true -ldflags="-X main.version=v1.0.0-rc.1" -o "$stage/vps-monitor" ./cmd/vps-monitor
+          test "$("$stage/vps-monitor" --version)" = "VPS Monitor v1.0.0-rc.1"
           metadata=$(go version -m "$stage/vps-monitor")
           for field in GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "vcs.revision=$GITHUB_SHA" vcs.modified=false; do
             grep -Fqx $'\tbuild\t'"$field" <<< "$metadata"
@@ -63,7 +66,7 @@ jobs:
             echo 'Refusing to release a binary that accepts unknown commands' >&2
             exit 1
           fi
-          cp collectors/system/metrics.sh deploy/config.example.toml "$stage/"
+          cp deploy/install.sh collectors/system/metrics.sh deploy/config.example.toml "$stage/"
           cp deploy/systemd/system/vps-monitor{.service,-{collect,report,backup,prune,heartbeat@}.{service,timer}} "$stage/"
           cp deploy/systemd/system/vps-monitor-{users.service,dashboard.service,reconcile.service,reconcile.timer} "$stage/"
           cp deploy/systemd/user/vps-monitor-agent.{service,timer} deploy/agent.example.json collectors/user/{send.sh,memory.jq} "$stage/"

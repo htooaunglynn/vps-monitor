@@ -27,7 +27,7 @@ def check_archive(stage, archive, revision):
     units.update({"vps-monitor-users.service","vps-monitor-dashboard.service",
                   "vps-monitor-reconcile.service","vps-monitor-reconcile.timer",
                   "vps-monitor-agent.service","vps-monitor-agent.timer"})
-    expected = units | {"agent-metrics.sh","send.sh","memory.jq","agent.example.json"} | {"vps-monitor", "metrics.sh", "config.example.toml", "REVISION"}
+    expected = units | {"install.sh", "agent-metrics.sh","send.sh","memory.jq","agent.example.json"} | {"vps-monitor", "metrics.sh", "config.example.toml", "REVISION"}
     require(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", revision), "invalid revision")
     require({p.name for p in stage.iterdir()} == expected, "unexpected stage contents")
     with tarfile.open(archive, "r:gz") as bundle:

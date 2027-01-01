@@ -10,9 +10,11 @@ import (
 	"vps-monitor/internal/app"
 )
 
+var version = "dev"
+
 func main() {
-	if len(os.Args) == 1 {
-		fmt.Println("VPS Monitor v0.1.0-dev")
+	if len(os.Args) == 1 || len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("VPS Monitor", version)
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
