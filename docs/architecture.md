@@ -119,6 +119,18 @@ This example gives 62.5% memory use and 87% disk use. Derive both percentages in
 4. Derive the UTC five-minute slot from observed_at. Identical retries return success without repeating side effects. Conflicting data for a used slot returns conflict. Older valid slots can fill history but cannot change the latest state.
 5. Within one write transaction insert the sample, update fresh incident state and create any delivery records. Roll back together on error. Commit before attempting Slack. Keep notification retry independent from measurement.
 
+### Step 1C local system ingestion
+
+The top-level `serve --config PATH` command exposes only `POST /api/v1/ingest/system` on a Unix socket. The service owns the socket directory (0700 or 0750) and sets the socket to 0660 or 0600. Require both the configured peer UID and a bearer token from a protected regular file. The token contains 64 hexadecimal characters with an optional final newline. Keep the service group private when using 0640. Credentials and payloads stay out of structured request logs.
+
+Require application/json and exactly the ten schema 1 fields above. UTC timestamps end in Z. The server validates the configured alias, system source, root mount, byte counts and observation window. The fixed slot, maximum age, future tolerance and stale interval are 300, 900, 60 and 900 seconds. The configured body cap cannot exceed 16 KiB. A new committed sample or identical retry returns 204. Conflicting slots return 409, scope or credential failures 403, oversized requests 413, malformed observations 400 and storage failures 503.
+
+Startup uses the existing history schema and preserves SQLite user_version 1 for maintenance compatibility. A separate settings.system_version marks the transactional 1C extension. The extension adds UTC RFC3339 observation time, Unix receipt seconds, incident scope and last value plus a partial unique index for unresolved disk incidents. Legacy rows retain unknown observation times. The service creates empty storage without a backup recipient when the configured file is absent. Use a verified copy before upgrading existing storage.
+
+Disk thresholds are whole percentages ordered recovery < warning < critical. Compare byte counts before rounding. Write the sample, changed incident and pending incident event together. Older slots fill history without changing incidents. At exactly 15 minutes a sample is stale and cannot clear an incident. Identical retries preserve the original receipt time. Status derives freshness from the latest observation and reports waiting, no_data after the initial grace period, fresh or stale.
+
+On startup and hourly, unconfigured backup stores fold up to 500 raw rows older than 30 days through the existing hourly aggregator and expire up to 500 sent records older than 90 days and 500 expired hourly rows. Stores with a backup recipient continue using the verified-backup prune gate. Delivery is optional under step 1D. Deployment readiness notification and production web routes remain separate.
+
 ### Phase 4A agent observations
 
 One schema 1 `users` observation carries `server_id`, UTC `observed_at`, `memory`, `services` and `docker`. Docker is nested under the agent source for this phase. All fields are advisory. Never use them to refresh trusted sources or resolve protected incidents.
@@ -189,6 +201,16 @@ Expand only as features arrive. v0.2 adds owner, passkeys, auth_invitations, aut
 - A timeout after the provider accepted a message can cause a duplicate. Stable identifiers support diagnosis. Do not promise exactly-once external delivery. Bound backlog and suppress obsolete summaries with an explicit skipped status.
 - A full filesystem may prevent recording an alert. Surface a short error in the system journal and stop successful external check-ins if durable writes fail. Do not automatically delete evidence.
 
+### Step 1D Slack delivery
+
+The system writer migrates settings.system_version from 1 to 2 in one transaction and keeps the shared SQLite user_version at 1. The existing notification_logs rows gain attempts, next_attempt_at, lease_until, retry_after, last_error_code and report_end. Existing pending messages survive. New disk escalations record critical_at to recover severity at an earlier daily cutoff. For older incidents without a transition timestamp only the stored peak is known.
+
+Only the daemon sends. Disabled Slack leaves the queue intact and skips webhook reads. When enabled, validate separate daily and incident secret files with the token file ownership restrictions, a 2 KiB limit and HTTPS Slack incoming webhook URLs. Reject redirects. Send bounded plain text, suppress link previews and record acceptance on a 2xx response with the Slack ok body. Keep URLs, raw errors and response bodies out of diagnostics.
+
+Claim one due event with a 60-second lease, increment attempts and commit before HTTP. The request timeout is configurable from 1 to 30 seconds. An expired lease consumes an attempt. A delayed, failed or held earlier transition blocks later transitions for that incident. Transport errors, 408, 429 and server errors use four configured waits, defaulting to 1, 5, 15 and 60 minutes. Honor longer Retry-After delays for that destination across restarts. Other rejections fail immediately. Manual retry resets only a named failed event and preserves any provider pause. Restored held events are excluded.
+
+The existing timer invokes `report` at 08:00 Myanmar time. This command only queues the latest due date, even on delayed invocation. The first invocation freezes a report for the preceding 288 slots, excluding the endpoint. It includes latest and peak CPU, memory and root disk usage, observation age, gaps and incidents open immediately before cutoff. A missing window reports no samples. The key combines the server alias and local date. Superseded daily work is marked skipped once its lease expires. Run the receiver once to initialize or migrate storage before using report and Slack queue commands.
+
 ## 6. Interfaces and identity
 
 | Interface | Proposed contract | Access |
@@ -216,13 +238,13 @@ The CLI names are design contracts, not commands currently installed. Use distin
 
 Each read looks up the SHA-256 digest of a single `__Host-vps-monitor` cookie and requires an approved, unrevoked owner session before absolute expiry. Bearer tokens and forwarded identity headers grant no access. Unregistered paths return 404 before session lookup. All responses carry `private, no-store`. Reads reject bodies and repeated or unknown parameters. Session lookup and storage share a two-second context deadline. Readers must enforce row limits at query time. Backend errors and results above the row or 1 MiB JSON cap return a generic 503.
 
-### Proposed step 1E command contract
+### Step 1E command contract
 
-The [administrator runbook](step-1e.md) and [example TOML](../deploy/config.example.toml) specify future v0.1 interfaces. All commands below accept a trailing `--config PATH` option. Unknown commands and invalid settings must exit nonzero.
+The [administrator runbook](step-1e.md) and [example TOML](../deploy/config.example.toml) describe the v0.1 interfaces. All commands below require `--config PATH`. Unknown commands and invalid settings must exit nonzero.
 
-- `doctor` checks settings, permissions, dependencies and enabled credential references offline before startup. It needs no existing database or socket. Disabled Slack skips webhook reads and dispatch.
-- `serve` initializes empty storage, owns the ingestion listener and runs the durable dispatcher. Bind the configured Unix socket as vps-monitor, explicitly chmod it to 0660 under the private runtime directory and signal systemd READY=1 only after storage and listener readiness. No TCP listener or administrative API in 1E.
-- `collect --config PATH --collector PATH` invokes the fixed installed executable with the configured alias, captures one bounded JSON sample, then submits it to the system endpoint with the token and one bounded same-slot retry. No DB or Slack access required.
+- `doctor` checks settings, permissions, dependencies and enabled credential references offline before startup. It needs no existing database or socket. Run as the configured peer with the private state directory in place. Disabled Slack skips webhook reads and dispatch.
+- `serve` initializes empty storage, owns the ingestion listener and runs the durable dispatcher. Bind the configured Unix socket as vps-monitor, explicitly chmod it to 0660 under the private runtime directory and signal systemd READY=1 only after storage and listener readiness. A missing NOTIFY_SOCKET permits foreground use. A configured notification failure stops startup. No TCP listener or administrative API in 1E.
+- `collect --config PATH --collector PATH` invokes the fixed installed executable with the configured alias, captures one bounded JSON sample, then submits it to the system endpoint with the token and one bounded same-slot retry. The executable has 10 seconds. Each Unix HTTP attempt has 4 seconds. Verify the peer UID before sending credentials and retry identical bytes only on transport failures, HTTP 408, 429 or 5xx within the observation slot. No DB or Slack access required.
 - `report` only queues the latest due local date in SQLite, with a bounded write wait and the same unique key on catch-up. Only the daemon sends messages.
 - `status` includes last accepted observation, freshness, incidents, pending counts and distinct slots for the last completed report window. `slack status` shows redacted delivery results. Both are read-only.
 

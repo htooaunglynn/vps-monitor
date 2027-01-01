@@ -6,7 +6,7 @@ A personal monitor for one Arch Linux development VPS. Its purpose is to help th
 - When did the problem start, and when was the last reliable reading?
 - Which condition needs attention now?
 
-**Current status — test dashboard.** The optional test server serves the embedded Astro pages, passkey authentication and SQLite audit history. The agent collector runs separately. Live ingestion, host collection, Slack and deployment are still planned. The default dashboard shows missing measurements and empty incident and delivery lists. A separate fixture mode demonstrates the security and resource rules.
+**Current status — test dashboard.** The optional test server serves the embedded Astro pages, passkey authentication and SQLite audit history. The agent collector runs separately. The local receiver stores system samples and queues disk transitions. Its optional Slack worker and daily report have mock coverage. The collection command and readiness signal have local fixture coverage. Live timers, Slack verification and deployment remain pending. The default dashboard shows missing measurements and empty incident and delivery lists. A separate fixture mode demonstrates the security and resource rules.
 
 ## Start with the Go application
 
@@ -32,6 +32,41 @@ VPS Monitor v0.1.0-dev
 ```
 
 The default command exits after printing the version. Use the test server below to run the dashboard.
+
+### Step 1C local ingestion
+
+Run `go test -count=1 -p 1 ./internal/ingest ./internal/history` for isolated configuration, Unix peer and token, migration, disk incident, duplicate, rollback and retention tests. Tests use temporary data. The local receiver has no TCP listener or web dashboard. With Slack disabled it leaves deliveries queued.
+
+For a local exercise, use a copy of [the example](deploy/config.example.toml) outside the checkout. Set a synthetic server alias, set `peer_user` to the submitting account and use distinct absolute paths for a new monitor.sqlite, ingest.sock and system.token in a private directory owned by the service account (0700). Use a fresh 32-byte random token encoded as 64 hexadecimal characters in a regular 0600 file. Keep Slack disabled. Set `config` to that copy's path in both terminals.
+
+```bash
+go run ./cmd/vps-monitor serve --config "$config"
+```
+
+In a second terminal, run `go run ./cmd/vps-monitor status --config "$config"`. Status is read-only. It reports observation and receipt time, freshness, latest percentages, open incidents, pending count and the number of system slots in the last completed 08:00 Myanmar report window.
+
+To submit one reading on Linux, use the step 1E command with the same private configuration. It takes the server alias from the configuration and sends one sample over the Unix socket.
+
+```bash
+go run ./cmd/vps-monitor collect --config "$config" --collector "$PWD/collectors/system/metrics.sh"
+```
+
+Check status again, then stop the local receiver with Ctrl-C. See the [1C contract](docs/architecture.md#step-1c-local-system-ingestion) before using existing storage. A newly created 1C database has no backup recipient. If testing with encrypted backup enabled, initialize the private directory with the existing `db init` command **before** first starting the receiver.
+
+### Step 1D Slack delivery and daily report
+
+Run `go test -p 1 -count=1 ./internal/notifications ./internal/history ./internal/ingest ./internal/app` for the mock delivery, queue, report and CLI checks. The Slack tests use in-memory HTTP mocks by default. Set `VPS_MONITOR_TEST_LOOPBACK=1` for the Slack package alone to exercise local TLS mocks.
+
+Keep `slack.enabled = false` for the local exercise. After the receiver initializes the temporary database, these commands queue the latest due report and inspect delivery state without contacting Slack.
+
+```bash
+go run ./cmd/vps-monitor report --config "$config"
+go run ./cmd/vps-monitor slack status --config "$config"
+```
+
+The existing report timer targets 08:00 Asia/Yangon. Repeated triggers for one local date reuse its event key. Only an enabled `serve` process reads the two distinct protected Slack incoming webhook files and posts messages. An optional `environment` alias in `[report]` labels the server. It defaults to the server alias. Review pending work before enabling dispatch, especially after a restore.
+
+Status includes counts and up to 100 failed event keys with attempt counts and safe error codes. After repairing the destination and checking for possible duplicate acceptance, use `go run ./cmd/vps-monitor slack retry-failed "$event_key" --config "$config"` to requeue one failed event. A timeout can leave acceptance uncertain. See the [delivery contract](docs/architecture.md#step-1d-slack-delivery).
 
 ### Phase 5C capacity and release readiness
 
@@ -303,7 +338,9 @@ If a report is missing, check the last successful collection, pending deliveries
 
 ## Configuration and operations
 
-The [step 1E administrator runbook](docs/step-1e.md) covers the proposed units, configuration and attested build. Installation is blocked until steps 1B–1D implement the required interfaces.
+For step 1E, run `go run ./cmd/vps-monitor doctor --config "$config"` as the configured peer with the private test configuration above. This offline preflight needs the protected token and state directory. It works before the first `serve` and skips webhook files when Slack is disabled. Run `go test -p 1 -count=1 ./internal/ingest` and `bash tests/collectors/metrics_test.sh` for local fixture checks.
+
+The [manual build](.github/workflows/build.yml) runs `python3 tests/release/check.py STAGE ARCHIVE REVISION` on its own trusted staging tree before attestation. This checks the archive and exercises the staged executable with temporary storage, fake measurements and a mock systemd socket. The [step 1E administrator runbook](docs/step-1e.md) covers provenance verification, installation and the pending live observation window.
 
 The following are deployment conventions. No configuration values in this section are required for the current entry point.
 
@@ -328,7 +365,7 @@ Use development fixtures and mock notification endpoints by default. Keep secret
 | Go reports an incompatible toolchain | Compare go version with the go directive before changing anything |
 | The program prints a version and stops | Expected for the confirmed entry point |
 | No test files | Add a behavior test for the feature being developed |
-| Collector script missing | Start phase 1B of the implementation plan |
+| Collector script missing | Check the absolute executable path and compare it with the reviewed release |
 | Memory numbers differ | Compare total and available bytes at similar times, avoiding rounded units |
 | A planned directory is absent after checkout | Git tracks files. Create the directory when its first file is needed |
 

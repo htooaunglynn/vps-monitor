@@ -101,21 +101,27 @@ The jq expression is a smoke check. The Go decoder must enforce the full contrac
 
 ### 1C. Store history and identify incidents
 
-- [ ] Load validated configuration and structured logging. Implement a temporary database for tests and an explicit deployment path for real data.
-- [ ] Add the four initial tables, schema version handling, uniqueness constraints and a migration test from an empty database. Test a second startup and failed migration.
-- [ ] Add the local ingestion socket, source authorization, strict decoding and server-side calculation. Verify duplicate, conflicting and out-of-order samples.
-- [ ] Build the disk state machine as a pure Go function. Test both strict thresholds, direct critical opening, recovery at 80%, missing data and restart persistence.
-- [ ] Commit the measurement, alert and pending message together. Force a write failure and confirm no partial state.
-- [ ] Provide local status showing last accepted time, active incidents, stale sources and pending delivery count. Add bounded cleanup of expired raw and completed delivery history.
+Verified locally with disposable SQLite files and Unix sockets. Replaying a 1B fixture through the CLI across a restart retained one pending disk warning. The receiver queues events locally. Live Linux verification and delivery remain pending.
+
+- [x] Load validated configuration and structured logging. Implement a temporary database for tests and an explicit deployment path for real data.
+- [x] Add the four initial tables, schema version handling, uniqueness constraints and a migration test from an empty database. Test a second startup and failed migration.
+- [x] Add the local ingestion socket, source authorization, strict decoding and server-side calculation. Verify duplicate, conflicting and out-of-order samples.
+- [x] Build the disk state machine as a pure Go function. Test both strict thresholds, direct critical opening, recovery at 80%, missing data and restart persistence.
+- [x] Commit the measurement, alert and pending message together. Force a write failure and confirm no partial state.
+- [x] Provide local status showing last accepted time, active incidents, stale sources and pending delivery count. Add bounded cleanup of expired raw and completed delivery history.
 
 ### 1D. Deliver the report
 
-- [ ] Implement Slack formatting against a mock endpoint. Use a test alias. Keep real destinations outside Git and omit webhook URLs from errors.
-- [ ] Implement the persistent dispatcher, leases, retry delays, permanent failures and failed-delivery inspection. Test timeout after acceptance, HTTP 429, server error, bad destination and application restart.
-- [ ] Generate the previous 24-hour summary at 08:00 Myanmar time. Test date rollover, zero samples, partial history, duplicate triggers and a delayed run.
+Verified with temporary SQLite databases and mock HTTP endpoints only. Live delivery and timer execution are pending.
+
+- [x] Implement Slack formatting against a mock endpoint. Use a test alias. Keep real destinations outside Git and omit webhook URLs from errors.
+- [x] Implement the persistent dispatcher, leases, retry delays, permanent failures and failed-delivery inspection. Test timeout after acceptance, HTTP 429, server error, bad destination and application restart.
+- [x] Generate the previous 24-hour summary at 08:00 Myanmar time. Test date rollover, zero samples, partial history, duplicate triggers and a delayed run.
 - [ ] Configure approved private destinations before live delivery. Confirm exactly which channel receives each type. Use a labeled test event and verify actual receipt when authorized.
 
 ### 1E. Install and observe
+
+- [x] Exercise offline doctor, bounded collection, mock systemd readiness and archive checks with local fixtures. See the [administrator runbook](step-1e.md) for live verification.
 
 - [ ] Build from a reviewed commit in CI. Record revision and authenticated artifact provenance. Verify before the administrator installs it.
 - [ ] Provision the non-login service identity, protected configuration, private data directory, socket and reviewed scripts outside the checkout. Confirm the agent cannot modify installed files.

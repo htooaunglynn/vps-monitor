@@ -139,7 +139,7 @@ func record(ctx context.Context, db *sql.DB, now time.Time, success bool) error 
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO notification_logs VALUES('backup/'||?||'/'||?,?,'incident',?,'pending',NULL)", id, event, id, msg)
+	_, err = tx.ExecContext(ctx, "INSERT INTO notification_logs(event_key,alert_id,destination_alias,safe_payload,state,sent_at) VALUES('backup/'||?||'/'||?,?,'incident',?,'pending',NULL)", id, event, id, msg)
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,6 @@
 # Step 1E administrator runbook
 
-**Stop at this revision.** The binary prints a version and exits. The collector, storage, command handlers and delivery worker are absent. The [manual workflow](../.github/workflows/build.yml) deliberately cannot package this checkout. Require reviewed 1B–1D code, passing isolated T01–T03 tests, and confirmation of the [command contract](architecture.md#proposed-step-1e-command-contract) before proceeding. A successful build alone is insufficient.
+**Live verification pending.** Require reviewed code, passing isolated T01–T03 tests and a successful [manual build](../.github/workflows/build.yml) for the exact reviewed revision. Before attestation the workflow checks binary metadata, unit definitions and archive contents, then exercises the [command contract](architecture.md#step-1e-command-contract) using fixtures and a mock readiness socket. The owner still needs to verify provenance, permissions, timers and delivery on the target host.
 
 Use a separate trusted administrator login on the VPS, outside the development tree. Run blocks individually in the same Bash session. Stop on errors or unexpected output. Keep evidence private and redact operational details. Never execute the release as root. No package installation, tunnel, user manager changes or maintenance jobs are needed here.
 

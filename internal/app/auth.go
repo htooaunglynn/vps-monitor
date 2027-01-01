@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -17,13 +18,47 @@ import (
 	"vps-monitor/internal/auth"
 	"vps-monitor/internal/history"
 	"vps-monitor/internal/httpserver"
+	"vps-monitor/internal/ingest"
 	"vps-monitor/internal/maintenance"
 	dashboard "vps-monitor/web"
 )
 
-var usage = errors.New("usage: vps-monitor heartbeat HISTORY_DIR SERVER_ID CHANNEL_DIR OR vps-monitor db ACTION ... OR vps-monitor import-jobs OR vps-monitor auth-test PRIVATE_DIR serve|serve-fixtures|invite|pending|list|approve|reject|revoke|logout-all|recover [ID]")
+var usage = errors.New("usage: vps-monitor serve|status|report|doctor --config PATH OR vps-monitor collect --config PATH --collector PATH OR vps-monitor slack status|retry-failed EVENT_KEY --config PATH OR vps-monitor heartbeat HISTORY_DIR SERVER_ID CHANNEL_DIR OR vps-monitor db ACTION ... OR vps-monitor import-jobs OR vps-monitor auth-test PRIVATE_DIR serve|serve-fixtures|invite|pending|list|approve|reject|revoke|logout-all|recover [ID]")
 
 func Run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && (args[0] == "slack" || args[0] == "report") {
+		return deliveryCommand(ctx, args, out, time.Now().UTC())
+	}
+	if len(args) == 5 && args[0] == "collect" && args[1] == "--config" && args[3] == "--collector" {
+		c, err := ingest.Load(args[2])
+		if err != nil {
+			return err
+		}
+		return ingest.Collect(ctx, c, args[4])
+	}
+	if len(args) == 3 && (args[0] == "serve" || args[0] == "status" || args[0] == "doctor") && args[1] == "--config" {
+		c, err := ingest.Load(args[2])
+		if err != nil {
+			return err
+		}
+		if args[0] == "doctor" {
+			if err := ingest.Doctor(c); err != nil {
+				return err
+			}
+			_, err = io.WriteString(out, "offline checks passed\n")
+			return err
+		}
+		if args[0] == "serve" {
+			return ingest.Serve(ctx, c, slog.New(slog.NewJSONHandler(os.Stderr, nil)), time.Now)
+		}
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		status, err := history.SystemStatus(ctx, c.Database, c.Server, time.Now().UTC())
+		if err != nil {
+			return errors.New("system status unavailable")
+		}
+		return json.NewEncoder(out).Encode(status)
+	}
 	if len(args) > 0 && args[0] == "heartbeat" {
 		return history.Heartbeat(ctx, args[1:])
 	}
