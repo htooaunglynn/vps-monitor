@@ -1,45 +1,12 @@
 # VPS Monitor | Phase-by-phase implementation plan
 
-**Planning baseline** 30 December 2026 · **Owner** Htoo Aung Lynn · **Current milestone** Foundation verification
+**Planning baseline** 30 December 2026 · **Owner** Htoo Aung Lynn · **Current milestone** 1E VM trial
 
 [Business requirements](business-requirements.md) · [System architecture](architecture.md)
 
 ## 1. Start here
 
-The repository is `~/workspaces/personal/vps-monitor` on the development VPS. Keep `module vps-monitor`. The project is still at the development entry point. This plan organizes the original eight workstreams into five usable releases. The checklist records evidence, not estimated percentage complete.
-
-- [x] Create the project directory and initialize Git on main.
-- [x] Verify the environment as reported by the owner.
-- [x] Initialize the module and run the development binary.
-- [x] Run formatting, vet and go test. The last run reported no test files.
-- [ ] Verify the proposed directories, .gitignore and any existing documentation.
-- [ ] Integrate the three documents, add repository guidance and review staged files.
-- [ ] Implement and verify the first collector.
-- [ ] Create the first reviewed local commit if one does not already exist.
-
-### First working session
-
-Run these read-only checks as agent. They do not install software or change the host.
-
-```bash
-cd ~/workspaces/personal/vps-monitor || exit 1
-pwd
-whoami
-git status --short --branch
-git log -1 --oneline 2>/dev/null || echo "Check whether this repository has its first commit"
-go list -m
-find . -maxdepth 3 -path './.git' -prune -o -print | sort
-```
-
-Expected module output is `vps-monitor`. If the user, path or module differs, resolve that mismatch before editing. Inspect existing documentation before copying these files into docs/. Merge any nonempty architecture draft. Keep all three filenames together for relative links.
-
-If missing, create only directories needed for the first slice.
-
-```bash
-mkdir -p collectors/system tests/fixtures internal/metrics docs
-```
-
-Write the measurement script before implementing Slack or the database. Its first version must work from a terminal with no tokens, network requests, service installation or root access. Use the example JSON and formulas in architecture section 4.
+Start with the [VM setup guide](../README.md#set-up-v01-on-an-arch-linux-vm) for the v0.1 trial or the [developer build](../README.md#start-with-the-go-application) for a fresh checkout. The [requirement review](project-review.md) separates local component tests from live acceptance. The current release still needs a verified CI artifact and owner evidence from the VM.
 
 ## 2. Release sequence and dependencies
 
@@ -59,17 +26,17 @@ Use one small change at a time. A working collector can be committed before a Sl
 
 ### 1A. Establish development boundaries
 
-- [ ] Review .gitignore against local configuration, secrets, SQLite sidecars, backups, logs and build artifacts. Check tracked files separately.
-- [ ] Add repository instructions covering agent-only development, isolated test databases, mock HTTP clients, redacted fixtures and preservation of unrelated changes.
-- [ ] Explain build and test commands in README. Keep real infrastructure findings in private operational records.
+- [x] Review .gitignore against local configuration, secrets, SQLite sidecars, backups, logs and build artifacts. Check tracked files separately.
+- [x] Add repository instructions covering agent-only development, isolated test databases, mock HTTP clients, redacted fixtures and preservation of unrelated changes.
+- [x] Explain build and test commands in README. Keep real infrastructure findings in private operational records.
 - [ ] Review the current system and user timers, effective memory limits and available host capacity before introducing new services. Record observations with dates. Never assume an older screenshot reflects current state.
 
 ### 1B. Build the measurement script
 
-- [ ] Implement collectors/system/metrics.sh. Parse two CPU readings, available memory and the root filesystem. Emit a single object with UTC time and integer byte counts.
-- [ ] Set a predictable locale. Fail clearly on absent files, impossible counters, missing mount or unsuccessful commands. Use a fixture input path in tests without accepting arbitrary paths from web clients.
-- [ ] Test ordinary values, low memory, a CPU counter reset, a zero denominator and malformed disk output. Confirm errors leave stdout empty.
-- [ ] Compare with the following commands once the script exists.
+- [x] Implement collectors/system/metrics.sh. Parse two CPU readings, available memory and the root filesystem. Emit a single object with UTC time and integer byte counts.
+- [x] Set a predictable locale. Fail clearly on absent files, impossible counters, missing mount or unsuccessful commands. Use a fixture input path in tests without accepting arbitrary paths from web clients.
+- [x] Test ordinary values, low memory, a CPU counter reset, a zero denominator and malformed disk output. Confirm errors leave stdout empty.
+- [ ] Compare the collector with the following commands on the target Linux host.
 
 ```bash
 bash -n collectors/system/metrics.sh
@@ -96,8 +63,6 @@ bash -n collectors/system/metrics.sh
 ```
 
 The jq expression is a smoke check. The Go decoder must enforce the full contract. Compare memory total exactly and allow for time differences in available memory. Compare disk bytes before rounding. Confirm CPU using a matching sampling interval or a deterministic fixture. For a total delta of 200 and idle plus iowait delta of 150, expect 25% CPU.
-
-**Checkpoint.** Review `git status --short`, stage only intentional paths, inspect `git diff --cached` and run `git diff --cached --check`. Suggested local commit subject is `feat: collect host metrics as validated JSON`. Do not include runtime samples or credentials.
 
 ### 1C. Store history and identify incidents
 

@@ -6,14 +6,51 @@ A personal monitor for one Arch Linux development VPS. Its purpose is to help th
 - When did the problem start, and when was the last reliable reading?
 - Which condition needs attention now?
 
-**Current status — test dashboard.** The optional test server serves the embedded Astro pages, passkey authentication and SQLite audit history. The agent collector runs separately. The local receiver stores system samples and queues disk transitions. Its optional Slack worker and daily report have mock coverage. The collection command and readiness signal have local fixture coverage. Live timers, Slack verification and deployment remain pending. The default dashboard shows missing measurements and empty incident and delivery lists. A separate fixture mode demonstrates the security and resource rules.
+**Start with the [v0.1 VM setup](#set-up-v01-on-an-arch-linux-vm).** The first usable service collects CPU, memory and root disk readings every five minutes, stores them in SQLite and queues disk alerts and a daily report. It uses a private Unix socket. No public port, DNS change or tunnel is required.
+
+## Implementation progress
+
+| Release | Working locally | Still needed |
+|---|---|---|
+| v0.1 · Host monitor | Collector, authenticated ingestion, SQLite, disk incidents, Slack retries, 08:00 Myanmar report, offline checks and mock readiness | Reviewed Linux artifact, VM installation, 24-hour observation and live Slack receipts |
+| v0.2 · Dashboard | Embedded pages and passkeys on a test origin with empty or synthetic data | Production identity, live history and delivery queries, HTTPS and device tests |
+| v0.3 · Maintenance | Summary importer, fixture security checks and resource rules | Trusted producers, schedules and persistent incident delivery |
+| v0.4 · Workloads | User collector and fixture views of account pressure and Docker | Authorized user ingestion, storage, timer and host checks |
+| v1.0 · Recovery | Isolated backups, pruning, heartbeat and generated-data benchmarks | Complete storage coverage, provider setup, restore and outage drills, live capacity measurements |
+
+See the [requirement review](docs/project-review.md) and [implementation plan](docs/implementation-plan.md). The dashboard command `auth-test` is for local development only. Never expose it through a tunnel.
+
+## Set up v0.1 on an Arch Linux VM
+
+Use an x86-64 Arch Linux VM with systemd and a separate administrator login. Follow the [step-by-step installation runbook](docs/step-1e.md) in order. Its Bash blocks cover first installation, upgrades and rollback. Only the build machine needs Go, Node and pnpm.
+
+1. **Check the VM.** Run [the host checks](docs/step-1e.md#1-check-the-host-and-source-without-sudo). Confirm the clock, available memory, disk space, existing timers and required tools. The collector uses Bash, awk, sleep, jq, Linux procfs and GNU df. Compare [one Linux sample](#check-the-system-collector-on-linux) with the host counters as an ordinary user.
+2. **Build a reviewed revision.** In a clean checkout of the reviewed `main` tip, run `git rev-parse HEAD`. In GitHub Actions select **Build reviewed VPS Monitor release → Run workflow**, choose `main` and supply the full SHA. A push alone does not start this workflow. Record the successful run ID. On the VM use the download and attestation commands in section 1. Stop if verification fails.
+3. **Install the verified files.** For upgrades, [save the stopped installation](docs/step-1e.md#2-existing-installation-only) first. Follow [section 3](docs/step-1e.md#3-install-reviewed-files) to create the non-login service account on first install, protect the token, install the binary and collector under `/usr/local/lib/vps-monitor`, and install only the main service and the collection and report unit pairs. Keep the other templates disabled.
+4. **Configure the VM.** Edit `/etc/vps-monitor/config.toml` with `sudoedit`. Set a stable `server_id`, retain the [example paths](deploy/config.example.toml) and leave Slack disabled for the first check. The service creates SQLite storage under `/var/lib/vps-monitor`. systemd creates the directory for `/run/vps-monitor/ingest.sock`.
+5. **Start and verify.** Follow [section 4](docs/step-1e.md#4-validate-start-and-observe) for permission checks, offline `doctor`, unit verification, service startup and enabling just the two timers. Wait for the next five-minute slot. These commands can be repeated from a new administrator shell.
+
+```bash
+bin=/usr/local/lib/vps-monitor/vps-monitor
+config=/etc/vps-monitor/config.toml
+systemctl is-active vps-monitor.service vps-monitor-collect.timer vps-monitor-report.timer
+systemctl list-timers --all vps-monitor-collect.timer vps-monitor-report.timer
+sudo -u vps-monitor "$bin" status --config "$config"
+sudo -u vps-monitor "$bin" slack status --config "$config"
+```
+
+Look for `system_freshness` equal to `fresh`, a recent `last_observed_at` and plausible percentages. If readings are missing, inspect the collection job exit status and journal in section 4. Avoid manually collecting twice in one slot because different samples for the same slot conflict.
+
+**Optional Slack activation.** Disabled Slack still queues messages. Review pending work before enabling delivery. Use section 3 to provision separate protected daily and incident webhook files, then set `enabled = true` in `[slack]`. Run `sudo -u vps-monitor "$bin" doctor --config "$config"` again. Once ready to send queued messages, run `sudo systemctl restart vps-monitor.service` and repeat the checks above. Keep webhook URLs out of Git, command arguments and logs.
+
+**Acceptance and rollback.** After warm-up, measure a full 08:00–08:00 Asia/Yangon window. Check `last_report_slots` for at least 286 of 288 slots, verify one report by 08:05 and confirm incident delivery separately. With Slack disabled, delivery remains unverified. If startup or validation fails, [stop timers first and preserve the database](docs/step-1e.md#5-stop-and-roll-back).
 
 ## Start with the Go application
 
 Build the static dashboard before running, building or testing Go from a fresh checkout. Rebuild it after frontend edits. The build was tested with Node 26.14.0 and pnpm 11.25.0. The compiled binary needs neither tool at runtime.
 
 ```bash
-cd ~/workspaces/personal/vps-monitor || exit 1
+# From the repository root
 whoami
 git status --short --branch
 go version
@@ -64,7 +101,7 @@ go run ./cmd/vps-monitor report --config "$config"
 go run ./cmd/vps-monitor slack status --config "$config"
 ```
 
-The existing report timer targets 08:00 Asia/Yangon. Repeated triggers for one local date reuse its event key. Only an enabled `serve` process reads the two distinct protected Slack incoming webhook files and posts messages. An optional `environment` alias in `[report]` labels the server. It defaults to the server alias. Review pending work before enabling dispatch, especially after a restore.
+The existing report timer targets 08:00 Asia/Yangon. Repeated triggers for one local date reuse its event key. With Slack enabled, `doctor` validates both protected webhook files offline. Only `serve` sends messages. An optional `environment` alias in `[report]` labels the server. It defaults to the server alias. Review pending work before enabling dispatch, especially after a restore.
 
 Status includes counts and up to 100 failed event keys with attempt counts and safe error codes. After repairing the destination and checking for possible duplicate acceptance, use `go run ./cmd/vps-monitor slack retry-failed "$event_key" --config "$config"` to requeue one failed event. A timeout can leave acceptance uncertain. See the [delivery contract](docs/architecture.md#step-1d-slack-delivery).
 
@@ -143,7 +180,7 @@ pnpm --dir web exec playwright install chromium
 pnpm --dir web test
 ```
 
-The suite builds a temporary Go binary and runs it with a private test directory. Chromium exercises a virtual passkey through the test origin. Synthetic API responses cover measurements, gaps, delivery states and failures. The suite checks desktop and narrow phone layouts, including rotation. Screenshots of synthetic data stay in ignored `web/test-results/`.
+The suite builds a temporary Go binary and runs it with a private test directory. Chromium exercises a virtual passkey through the test origin. Synthetic API responses cover measurements, gaps, delivery states and failures. The suite checks desktop and narrow phone layouts, including rotation. To save synthetic screenshots in ignored `web/test-results/`, run `VPS_MONITOR_SCREENSHOTS=1 pnpm --dir web test`. Normal runs skip PNG capture.
 
 ### Phase 2B passkey test server
 
@@ -209,24 +246,7 @@ Keep the two root files beside go.mod and the design documents in docs/. These a
 | [Phase 2D runbook](docs/step-2d.md) | Review publication gates, Cloudflare Tunnel setup, real-device checks and rollback |
 | [Coding agent instructions](AGENTS.md) | Review repository conventions, safe test boundaries and handoff expectations |
 
-## First working feature
-
-The first milestone is a script that runs once under an ordinary Linux account. It should produce one JSON object describing CPU, memory and the root filesystem. It should work without a token, network connection or running Go service.
-
-### Tools by stage
-
-| Stage | Tools | Purpose |
-|---|---|---|
-| Current entry point | Go, Git | Run the binary and review edits |
-| Local measurement | Linux procfs, Bash, jq, GNU df, free | Read and compare host counters |
-| Local service | Go SQLite driver, curl, systemd | Store readings and deliver scheduled samples over a local socket |
-| Dashboard | Node.js, pnpm, Astro, TypeScript, CSS, Chart.js | Build static assets and charts |
-| Browser checks | Playwright, Mac and iPhone | Exercise browser behavior and real passkey flows |
-| Deployment | Reviewed build, systemd, later cloudflared | Run the application and publish the web interface |
-
-Install only what the current stage needs. Node.js is a build tool for the planned dashboard. The runtime uses one Go executable with embedded assets.
-
-### Check the system collector after it exists
+## Check the system collector on Linux
 
 Run the following from the project root in Bash. The subshell keeps the error settings local. These checks do not contact Slack or write to a database.
 
@@ -234,7 +254,7 @@ Run the following from the project root in Bash. The subshell keeps the error se
 (
   set -eu
   script=collectors/system/metrics.sh
-  test -f "$script" || { echo "Collector has not been implemented yet" >&2; exit 1; }
+  test -f "$script" || { echo "Collector file missing" >&2; exit 1; }
   bash -n "$script"
   sample="$(bash "$script")"
   printf '%s\n' "$sample" | jq -es '
@@ -293,33 +313,17 @@ The system collector runs outside the development account's resource limits. Sep
 
 The monitor observes and reports. It has no remote shell, package upgrade, container restart, malware deletion or automatic disk cleanup feature.
 
-### Planned repository layout
-
-Only go.mod and cmd/vps-monitor/main.go were confirmed in the original terminal listing. Other paths are created as their features arrive.
+### Repository layout
 
 | Path | Contents |
 |---|---|
-| cmd/vps-monitor/ | Entry point and command selection |
-| internal/app/, internal/config/ | Service startup, configuration and shutdown |
-| internal/metrics/, internal/ingestion/ | Sample validation, measurement queries and source permissions |
-| internal/database/, migrations/ | SQLite connections and ordered schema changes |
-| internal/alerts/, internal/notifications/ | Incident rules, daily summaries, retries and Slack formatting |
-| internal/httpserver/, internal/auth/, internal/cli/ | Separate web, identity and local administration interfaces |
-| collectors/system/, collectors/user/, collectors/lib/ | Host scripts, development workload scripts and transport helpers |
-| web/ | Static dashboard source and embedded assets |
-| deploy/ | Example settings and reviewed systemd templates |
-| tests/ | Synthetic fixtures, integration tests and browser scenarios |
-| docs/ | Requirements, architecture and release plan |
-
-### Release roadmap
-
-| Release | First usable outcome | Evidence before release |
-|---|---|---|
-| v0.1 | Host measurements, SQLite, disk warnings and Slack | A 24-hour trial, verified report and restart-safe alert test |
-| v0.2 | Passkeys and mobile dashboard | Approved and rejected credential tests, recovery and device checks |
-| v0.3 | Security, maintenance and sustained load checks | Real job outcomes plus simulated failure and missing-data cases |
-| v0.4 | Account pressure, user services and rootless Docker | Host readings continue when the user collector stops |
-| v1.0 | Verified recovery and independent outage detection | Offsite restore, missed heartbeat and rollback rehearsal |
+| `cmd/vps-monitor/`, `internal/app/` | Entry point, CLI dispatch and application wiring |
+| `internal/ingest/`, `internal/history/` | Configuration, collection, Unix receiver, SQLite, incidents and recovery |
+| `internal/notifications/` | Slack message formatting and dispatch |
+| `internal/monitor/`, `internal/maintenance/` | Rules, fixtures and job import |
+| `internal/httpserver/`, `internal/auth/`, `web/` | Test dashboard, passkeys, frontend sources and browser tests |
+| `collectors/`, `tests/` | Host and user collectors, shell fixtures and release checks |
+| `deploy/`, `docs/` | Configuration examples, unit templates, requirements and runbooks |
 
 ## Reading the planned reports
 
@@ -342,7 +346,7 @@ For step 1E, run `go run ./cmd/vps-monitor doctor --config "$config"` as the con
 
 The [manual build](.github/workflows/build.yml) runs `python3 tests/release/check.py STAGE ARCHIVE REVISION` on its own trusted staging tree before attestation. This checks the archive and exercises the staged executable with temporary storage, fake measurements and a mock systemd socket. The [step 1E administrator runbook](docs/step-1e.md) covers provenance verification, installation and the pending live observation window.
 
-The following are deployment conventions. No configuration values in this section are required for the current entry point.
+The defaults below describe the intended deployment. Running the binary without arguments only prints its version.
 
 | Setting | Proposed default |
 |---|---|
@@ -369,4 +373,4 @@ Use development fixtures and mock notification endpoints by default. Keep secret
 | Memory numbers differ | Compare total and available bytes at similar times, avoiding rounded units |
 | A planned directory is absent after checkout | Git tracks files. Create the directory when its first file is needed |
 
-**Next contribution.** Implement the one-shot system collector and synthetic fixtures. Check its output against local tools before adding transport, storage or alert delivery.
+**Next engineering task.** Connect the authenticated dashboard to operational SQLite readers and configure a production passkey origin before publication. Keep the fixture server isolated.

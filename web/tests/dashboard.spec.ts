@@ -77,10 +77,12 @@ test("stale history, gaps, units and ranges", async ({ page }) => {
   await expect(page.getByText("87.00 GiB of 100.00 GiB")).toBeVisible();
   await expect(page.locator("canvas")).toBeVisible();
   await fits(page);
-  await page.screenshot({
-    fullPage: true,
-    path: test.info().outputPath("desktop.png"),
-  });
+  if (process.env.VPS_MONITOR_SCREENSHOTS === "1") {
+    await page.screenshot({
+      fullPage: true,
+      path: test.info().outputPath("desktop.png"),
+    });
+  }
   await page.getByRole("button", { name: "1h" }).click();
   await expect(page.locator("#coverage")).toHaveText("8 samples · 4 missing");
   await page.locator("summary").click();
@@ -125,10 +127,12 @@ test("narrow phone, rotation and keyboard", async ({ page }) => {
     if (!["login", "invitation"].includes(path))
       await expect(page.locator("#private")).toBeVisible();
     await fits(page);
-    await page.screenshot({
-      path: test.info().outputPath(path + ".png"),
-      fullPage: true,
-    });
+    if (process.env.VPS_MONITOR_SCREENSHOTS === "1") {
+      await page.screenshot({
+        path: test.info().outputPath(path + ".png"),
+        fullPage: true,
+      });
+    }
     await page.setViewportSize({ width: 667, height: 375 });
     await fits(page);
   }

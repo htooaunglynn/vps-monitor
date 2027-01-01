@@ -84,7 +84,7 @@ The intended project root is `~/workspaces/personal/vps-monitor`. Import interna
 | collectors/system/{services,security,maintenance}.sh | v0.3 | Read only approved service properties and sanitized outputs |
 | internal/users, internal/docker, collectors/user, deploy/systemd/user | v0.4 | Agent observations and rootless Docker integration |
 | internal/history | v1.0 | Verified copies, hourly aggregation and maintenance |
-| docs, README.md, AGENTS.md, Makefile, .github/workflows | Foundation onward | Decisions, setup, development boundaries and automated checks |
+| docs, README.md, AGENTS.md, .github/workflows | Foundation onward | Decisions, setup, development boundaries and automated checks |
 
 Keep business rules independent of HTTP, Slack and SQL. Inject a clock, metrics store, incident store and delivery client at startup. Tests should drive transitions without waiting five minutes. Keep SQLite migrations embedded in the release. Add the Astro embed package only when its build output exists. A clean v0.1 checkout must build without Node.
 
