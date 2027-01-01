@@ -56,8 +56,8 @@ jobs:
           python3 -c 'import tomllib; tomllib.load(open("deploy/config.example.toml", "rb"))'
           umask 022
           stage=$(mktemp -d)
-          go build -trimpath -buildvcs=true -ldflags="-X main.version=v1.0.0-rc.2" -o "$stage/vps-monitor" ./cmd/vps-monitor
-          test "$("$stage/vps-monitor" --version)" = "VPS Monitor v1.0.0-rc.2"
+          go build -trimpath -buildvcs=true -ldflags="-X main.version=v1.0.0-rc.3" -o "$stage/vps-monitor" ./cmd/vps-monitor
+          test "$("$stage/vps-monitor" --version)" = "VPS Monitor v1.0.0-rc.3"
           metadata=$(go version -m "$stage/vps-monitor")
           for field in GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "vcs.revision=$GITHUB_SHA" vcs.modified=false; do
             grep -Fqx $'\tbuild\t'"$field" <<< "$metadata"
