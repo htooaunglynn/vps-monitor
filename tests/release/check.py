@@ -25,7 +25,7 @@ def check_archive(stage, archive, revision):
         for kind in ("service", "timer")
     }
     expected = units | {"vps-monitor", "metrics.sh", "config.example.toml", "REVISION"}
-    require(re.fullmatch("[a-f0-9]{40}", revision), "invalid revision")
+    require(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", revision), "invalid revision")
     require({p.name for p in stage.iterdir()} == expected, "unexpected stage contents")
     with tarfile.open(archive, "r:gz") as bundle:
         seen = set()
@@ -124,6 +124,12 @@ def smoke(stage, root):
                     server.kill()
                     raise
             require(server.returncode == 0, "unclean shutdown")
+        # Reopen the on-disk store in a new process after shutdown.
+        persisted = json.loads(run("status", *opts))
+        require(persisted["last_observed_at"] == status["last_observed_at"]
+                and persisted["disk_percent"] == 87
+                and persisted["pending_deliveries"] == 2,
+                "reading or queued deliveries lost after shutdown")
 
 
 if __name__ == "__main__":

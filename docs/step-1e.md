@@ -30,7 +30,7 @@ Review the full main commit including workflow, pinned actions, dependencies, co
 repo=htooaunglynn/vps-monitor
 read -rp 'Reviewed full SHA: ' rev
 read -rp 'Successful Actions run ID: ' run
-[[ $rev =~ ^[a-f0-9]{40}$ && $run =~ ^[0-9]+$ ]] || exit 1
+[[ $rev =~ ^[a-f0-9]{40}([a-f0-9]{24})?$ && $run =~ ^[0-9]+$ ]] || exit 1
 stage=$(mktemp -d /var/tmp/vps-monitor.XXXXXXXX)
 cd "$stage"
 archive=vps-monitor-linux-amd64.tar.gz

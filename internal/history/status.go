@@ -25,6 +25,9 @@ type Status struct {
 	Disk         *float64   `json:"disk_percent"`
 	Active       []Incident `json:"active_incidents"`
 	Pending      int        `json:"pending_deliveries"`
+	ReportEnd    time.Time  `json:"last_report_end"`
+	ReportState  string     `json:"last_report_state"`
+	ReportSent   *time.Time `json:"last_report_sent_at"`
 	Slots        int        `json:"last_report_slots"`
 }
 
@@ -71,8 +74,19 @@ func SystemStatus(ctx context.Context, path, server string, now time.Time) (Stat
 		return v, err
 	}
 	end := monitor.Cutoff(now)
+	v.ReportEnd = end.UTC()
+	var sent sql.NullInt64
+	err = tx.QueryRowContext(ctx, "SELECT state,sent_at FROM notification_logs WHERE event_key=? AND destination_alias='daily'", server+"/daily/"+day(end)).Scan(&v.ReportState, &sent)
+	if errors.Is(err, sql.ErrNoRows) {
+		v.ReportState = "missing"
+	} else if err != nil {
+		return v, err
+	} else if sent.Valid {
+		at := time.Unix(sent.Int64, 0).UTC()
+		v.ReportSent = &at
+	}
 	err = tx.QueryRowContext(ctx, `SELECT count(*),(SELECT count(*) FROM notification_logs WHERE state='pending') FROM metric_snapshots
- WHERE server_id=? AND source='system' AND mount='/' AND slot_utc>=? AND slot_utc<?`, server, end.Add(-24*time.Hour).Unix(), end.Unix()).Scan(&v.Slots, &v.Pending)
+ WHERE server_id=? AND source='system' AND mount='/' AND observed_at IS NOT NULL AND slot_utc>=? AND slot_utc<?`, server, end.Add(-24*time.Hour).Unix(), end.Unix()).Scan(&v.Slots, &v.Pending)
 	if err != nil {
 		return v, err
 	}

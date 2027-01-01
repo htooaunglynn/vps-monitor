@@ -169,3 +169,32 @@ func TestExpiredFinalLease(t *testing.T) {
 	}
 	check(t, db, "SELECT count(*) FROM notification_logs WHERE state='failed' AND last_error_code='lease_expired'", 1)
 }
+
+func TestStatusReportEvidence(t *testing.T) {
+	ctx := t.Context()
+	end := time.Date(2026, 1, 1, 1, 30, 0, 0, time.UTC)
+	s, db, path := queueStore(t, end)
+	// A legacy row with no observation must not count toward acceptance.
+	exec(t, db, "INSERT INTO metric_snapshots(server_id,source,mount,slot_utc,cpu_percent,memory_total_bytes,memory_available_bytes,disk_used_bytes,disk_available_bytes) VALUES('fixture','system','/',?,1,1,0,1,0)", end.Add(-time.Hour).Unix())
+	status, err := SystemStatus(ctx, path, "fixture", end)
+	must(t, err)
+	if status.Slots != 0 {
+		t.Fatal("counted unverified legacy slot")
+	}
+	_, err = QueueReport(ctx, path, "fixture", "test", end)
+	must(t, err)
+	d, err := s.Claim(ctx, end)
+	must(t, err)
+	sent := end.Add(5 * time.Minute)
+	must(t, s.Finish(ctx, *d, sent, "", time.Time{}, time.Time{}))
+	status, err = SystemStatus(ctx, path, "fixture", sent)
+	must(t, err)
+	if status.ReportState != "sent" || status.ReportSent == nil || !status.ReportSent.Equal(sent) || !status.ReportEnd.Equal(end) {
+		t.Fatal(status)
+	}
+	status, err = SystemStatus(ctx, path, "fixture", end.Add(24*time.Hour))
+	must(t, err)
+	if status.ReportState != "missing" || status.ReportSent != nil {
+		t.Fatal(status)
+	}
+}

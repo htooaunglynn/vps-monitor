@@ -43,7 +43,7 @@ Look for `system_freshness` equal to `fresh`, a recent `last_observed_at` and pl
 
 **Optional Slack activation.** Disabled Slack still queues messages. Review pending work before enabling delivery. Use section 3 to provision separate protected daily and incident webhook files, then set `enabled = true` in `[slack]`. Run `sudo -u vps-monitor "$bin" doctor --config "$config"` again. Once ready to send queued messages, run `sudo systemctl restart vps-monitor.service` and repeat the checks above. Keep webhook URLs out of Git, command arguments and logs.
 
-**Acceptance and rollback.** After warm-up, measure a full 08:00–08:00 Asia/Yangon window. Check `last_report_slots` for at least 286 of 288 slots, verify one report by 08:05 and confirm incident delivery separately. With Slack disabled, delivery remains unverified. If startup or validation fails, [stop timers first and preserve the database](docs/step-1e.md#5-stop-and-roll-back).
+**Acceptance and rollback.** After warm-up, measure a full 08:00–08:00 Asia/Yangon window. Check `last_report_slots` for at least 286 of 288 slots, verify one report by 08:05 and confirm incident delivery separately. Compare `last_report_sent_at` with `last_report_end` (both UTC). A `last_report_state` of `sent` indicates provider acceptance. Verify actual receipt separately. With Slack disabled, delivery remains unverified. If startup or validation fails, [stop timers first and preserve the database](docs/step-1e.md#5-stop-and-roll-back).
 
 ## Start with the Go application
 
