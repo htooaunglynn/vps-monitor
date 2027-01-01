@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Never execute the administrative entry point or use live paths.
+# Run unprivileged. Use fixtures only and reject invalid CLI arguments before preflight.
 set -euo pipefail
 [[ $EUID != 0 ]] || exit 1
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -123,3 +123,9 @@ echo 'PASS minimal installer and existing dashboard'
     [[ -f $scratch/enrolled ]]
 )
 echo 'PASS backup inventory checks'
+
+# A non-root invocation with an invalid mode must stop before preflight.
+# Exercise the actual Bash entry point, since sourcing skips argument forwarding.
+if message=$(bash "$repo/deploy/install.sh" --invalid-mode 2>&1); then exit 1; fi
+[[ $message == 'Installation stopped. Expected setup, --preview or --advanced.' ]] || exit 1
+echo 'PASS installer argument forwarding'
