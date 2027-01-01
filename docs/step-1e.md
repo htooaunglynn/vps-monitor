@@ -24,7 +24,7 @@ systemd-analyze calendar --iterations=3 '*-*-* *:00/5:00 UTC'
 systemd-analyze calendar --iterations=2 '*-*-* 08:00:00 Asia/Yangon'
 ```
 
-Review the full main commit including workflow, pinned actions, dependencies, collector and every helper. This bundle assumes a standalone executable Bash collector, a pure Go build and no additional runtime assets. Dispatch **Build reviewed VPS Monitor release** on main with its full SHA. Require a successful, non-skipped GitHub-hosted job. Obtain the expected SHA independently from review and the numeric run ID from Actions. Use a trusted gh login with read access and [artifact attestation support](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+Review the full main commit including workflow, pinned actions, dependencies, collector and every helper. This bundle assumes a standalone executable Bash collector, a pure Go build and no additional runtime assets. Dispatch **Build reviewed VPS Monitor release** on main with its full SHA and intended version tag. Require a successful, non-skipped GitHub-hosted job. Obtain the expected SHA independently from review and the numeric run ID from Actions. Use a trusted gh login with read access and [artifact attestation support](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 
 ```bash
 repo=htooaunglynn/vps-monitor
@@ -38,6 +38,10 @@ gh run download "$run" -R "$repo" -n "vps-monitor-linux-amd64-$rev"
 gh attestation verify "$archive" -R "$repo" --deny-self-hosted-runners \
   --signer-workflow "$repo/.github/workflows/build.yml" \
   --source-ref refs/heads/main --source-digest "$rev" --format json > provenance.json
+# Builds after RC.3 also include the generated installer.
+gh attestation verify get.sh -R "$repo" --deny-self-hosted-runners \
+  --signer-workflow "$repo/.github/workflows/build.yml" \
+  --source-ref refs/heads/main --source-digest "$rev"
 sha256sum "$archive"
 tar -tvzf "$archive"
 ```

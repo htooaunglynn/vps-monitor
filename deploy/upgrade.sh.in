@@ -1,0 +1,111 @@
+#!/usr/bin/bash
+# Run only inside verified private staging. Keep the rollback directory private.
+export PATH=/usr/bin:/bin LC_ALL=C SYSTEMD_PAGER=cat
+set -euo pipefail
+umask 077
+die() { echo "$*" >&2; exit 1; }
+[[ $EUID == 0 && $# == 0 ]] || die 'Run as administrator on the VPS, without arguments.'
+lib=/usr/local/lib/vps-monitor
+etc=/etc/vps-monitor
+data=/var/lib/vps-monitor
+bin=$lib/vps-monitor
+unit=vps-monitor.service
+[[ $(uname -sm) == 'Linux x86_64' && -f /etc/arch-release ]] || die 'Expected Arch Linux x86-64.'
+exec 9>/run/vps-monitor-install.lock
+flock -n 9 || die 'Another installation is running.'
+for path in /usr /usr/local /usr/local/lib "$lib" "$etc" "$bin" "$lib/REVISION" "$etc/config.toml" "$etc/system.token"; do
+    [[ ! -L $path && $(stat -c %u "$path") == 0 && -z $(find "$path" -maxdepth 0 -perm /022 -print) ]] || die 'Unexpected installation layout or ownership.'
+done
+[[ $(readlink -f /usr/local/bin/vps-monitor) == "$bin" ]] || die 'Custom installation. Review manually.'
+case "$(<"$lib/REVISION")" in
+@SOURCES@
+    *) die 'Unsupported source revision. Nothing changed.' ;;
+esac
+if [[ $installer == absent ]]; then
+    [[ ! -e $lib/install.sh && ! -L $lib/install.sh ]]
+else
+    [[ -f $lib/install.sh && ! -L $lib/install.sh && -x $lib/install.sh && $(stat -c %u "$lib/install.sh") == 0 ]]
+    [[ -z $(find "$lib/install.sh" -maxdepth 0 -perm /022 -print) ]]
+    echo "$installer  $lib/install.sh" | sha256sum -c -
+fi
+[[ $("$bin" --version) == "VPS Monitor $previous" ]] || die 'Unexpected installed version.'
+[[ -d $data && ! -L $data && $(stat -c %U:%a "$data") == vps-monitor:700 && -f $data/monitor.sqlite && ! -L $data/monitor.sqlite ]] || die 'Unexpected data directory.'
+systemctl is-active --quiet "$unit" || die 'Start from a healthy service.'
+for tool in curl tar jq runuser diff cmp; do command -v "$tool" >/dev/null || die "Missing $tool"; done
+as_monitor() { runuser -u vps-monitor -- "$bin" "$1" --config "$etc/config.toml"; }
+as_monitor doctor
+as_monitor status >/dev/null
+./vps-monitor setup inspect --config "$etc/config.toml" | jq -e '.database=="/var/lib/vps-monitor/monitor.sqlite"' >/dev/null
+[[ ! -e $data/auth-test.db && ! -L $data/auth-test.db ]] || die 'Unexpected test identity.'
+cmp vps-monitor-dashboard.service /etc/systemd/system/vps-monitor-dashboard.service
+size=$(du -scB1 --apparent-size "$lib" "$etc" "$data" | tail -1 | cut -f1)
+free=$(df -B1 --output=avail /var/lib | tail -1)
+((free > size + 134217728)) || die 'Insufficient space for a private backup.'
+save=$(mktemp -d /var/lib/vps-monitor-rollback.XXXXXXXX)
+echo "Keep this private rollback directory: $save"
+cp -a "$lib" "$save/lib"
+cp -a "$etc" "$save/etc"
+cp -a /etc/systemd/system/vps-monitor* "$save/"
+timer_list=$(systemctl list-units --type=timer --state=active --no-legend --plain --no-pager 'vps-monitor-*.timer' | awk '{print $1}')
+timers=()
+if [[ -n $timer_list ]]; then mapfile -t timers <<< "$timer_list"; fi
+services=("$unit")
+for s in vps-monitor-dashboard.service vps-monitor-users.service; do
+    if systemctl is-active --quiet "$s"; then services+=("$s"); fi
+done
+printf '%s\n' "${services[@]}" "${timers[@]}" > "$save/active-units"
+temp=$(mktemp -d "$lib/.upgrade.XXXXXXXX")
+changed=0
+restore() {
+    trap - EXIT
+    trap '' HUP INT TERM
+    set +e
+    if ((changed)); then
+        systemctl stop "${services[@]}"
+        cp -a "$save/lib/vps-monitor" "$temp/old" && mv -fT "$temp/old" "$bin" || { echo 'Restore failed. Check rollback directory immediately.' >&2; exit 1; }
+        cp -a "$save/lib/REVISION" "$temp/previous" && mv -fT "$temp/previous" "$lib/REVISION" || echo 'Check the restored revision file.' >&2
+        if [[ $installer == absent ]]; then
+            rm -f "$lib/install.sh"
+        else
+            cp -a "$save/lib/install.sh" "$temp/installer" && mv -fT "$temp/installer" "$lib/install.sh" || echo 'Check the restored installer.' >&2
+        fi
+    fi
+    systemctl start "${services[@]}" "${timers[@]}" || echo 'Check monitor services immediately.' >&2
+    rm -rf -- "$temp"
+    echo "Upgrade interrupted. Verify $previous and service health. Backup: $save" >&2
+    exit 1
+}
+trap restore EXIT
+trap 'exit 1' HUP INT TERM
+install -m 0755 vps-monitor install.sh "$temp/"
+install -m 0644 REVISION "$temp/"
+if ((${#timers[@]})); then systemctl stop "${timers[@]}"; fi
+busy=$(systemctl list-units --type=service --state=active,activating,deactivating --no-legend --plain --no-pager 'vps-monitor-*.service' | awk '$1 !~ /^vps-monitor-(users|dashboard|tunnel)\.service$/ {print $1}')
+[[ -z $busy ]] || die 'A monitor job is busy. Retry after it finishes.'
+systemctl stop "${services[@]}"
+for s in "${services[@]}"; do
+    [[ $(systemctl show -p ActiveState --value "$s") == inactive ]] || die 'A monitor service is still running.'
+done
+cp -a "$data" "$save/data"
+diff --no-dereference -qr "$data" "$save/data"
+diff --no-dereference -qr "$etc" "$save/etc"
+sync -f "$save"
+echo 'Stopped data copy and settings verified. Switching to @VERSION@.'
+changed=1
+for file in vps-monitor REVISION install.sh; do mv -fT "$temp/$file" "$lib/$file"; done
+[[ $("$bin" --version) == "VPS Monitor @VERSION@" ]]
+as_monitor doctor
+systemctl start "${services[@]}"
+as_monitor status >/dev/null
+if [[ " ${services[*]} " == *" vps-monitor-dashboard.service "* ]]; then
+    host=$("$bin" setup inspect --config "$etc/config.toml" | jq -er '.host')
+    code=$(curl -q --silent --noproxy '*' --max-time 3 --retry 4 --retry-connrefused -H "Host: $host" -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/overview)
+    [[ $code == 401 ]]
+fi
+diff --no-dereference -qr "$etc" "$save/etc"
+if ((${#timers[@]})); then systemctl start "${timers[@]}"; fi
+for s in "${services[@]}" "${timers[@]}"; do systemctl is-active --quiet "$s"; done
+as_monitor doctor
+trap - EXIT HUP INT TERM
+rm -rf -- "$temp"
+echo "@VERSION@ active. Configuration unchanged. Rollback copy: $save"

@@ -8,7 +8,21 @@ A personal monitor for one Arch Linux development VPS. Its purpose is to help th
 
 ## One-command installation
 
-**The setup wizard is in this checkout.** The [older v1.0.0-rc.2 prerelease](https://github.com/htooaunglynn/vps-monitor/releases/tag/v1.0.0-rc.2) predates it. Use a verified release containing the wizard on Arch Linux x86-64 with systemd and an active Cloudflare DNS zone. Review [install.sh](deploy/install.sh) and [verify the artifact](docs/step-1e.md#1-check-the-host-and-source-without-sudo). Run only the release installer from private administrator staging. Never run checkout scripts as root.
+Run this in a private terminal on Arch Linux x86-64 with systemd and sudo access.
+
+```bash
+curl -qfsSL https://htooaunglynn.github.io/vps-monitor/ | bash
+```
+
+Each run selects the most recently published GitHub release, including release candidates. The [launcher](https://github.com/htooaunglynn/vps-monitor/blob/gh-pages/index.html) checks the release installer against GitHub’s SHA-256 digest. It asks before installing missing `jq`. If the newest release lacks a usable `get.sh`, it stops.
+
+For future versions, [GitHub Actions generates and attaches the installer](docs/release-readiness.md#publishing-a-version) from the reviewed build. Unsupported upgrades stop for manual review.
+
+RC.3 starts the wizard on a fresh host, backs up and upgrades a standard running RC.2 installation, or leaves RC.3 unchanged. Keep the private rollback path printed during the upgrade. To finish dashboard setup on RC.3, run `sudo vps-monitor setup`.
+
+### Manual verification and version-specific installation
+
+The short command runs code from GitHub Pages. For independent verification before execution, choose a specific release and confirm its provenance first. Dashboard publication requires an active Cloudflare DNS zone. Review [install.sh](deploy/install.sh) and [verify the artifact](docs/step-1e.md#1-check-the-host-and-source-without-sudo). Run only the release installer from private administrator staging. Never run checkout scripts as root.
 
 On a fresh VPS, use the release’s checksum-pinned install command in a private terminal. The installer launches setup. It requires Bash, curl, coreutils, tar, gzip, OpenSSL, awk, procps-ng, util-linux, shadow, iproute2 and synchronized time. It asks before installing missing jq or cloudflared. No Go or Node installation is required on the VPS.
 
@@ -26,7 +40,7 @@ On a compatible installation with this wizard, use these commands from a trusted
 | `sudo vps-monitor status` | Show local unit status, publication history and monitoring status |
 | `sudo vps-monitor doctor` | Check local configuration and show missing services |
 
-For older installations, run the verified release installer to check compatibility and resume without replacing the running binary. Follow the [upgrade procedure](docs/step-1e.md#2-existing-installation-only) to install newer commands permanently. The release installer also accepts `--preview` or, on fresh hosts, `--advanced` for the original optional prompts and local-only installation. Review [setup and rollback](docs/setup.md) before publishing. A successful wizard run alone does not establish the [live release criteria](docs/release-readiness.md).
+The RC.3 archive’s install.sh alone can resume a compatible installation but leaves the old binary in place. Use the version-free command above for automatic upgrades from RC.2. Follow the [upgrade procedure](docs/step-1e.md#2-existing-installation-only) to install newer commands permanently. The release installer also accepts `--preview` or, on fresh hosts, `--advanced` for the original optional prompts and local-only installation. Review [setup and rollback](docs/setup.md) before publishing. A successful wizard run alone does not establish the [live release criteria](docs/release-readiness.md).
 
 ## Manual setup
 
