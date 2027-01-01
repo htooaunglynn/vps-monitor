@@ -1,5 +1,6 @@
 # Proposed v0.1 contract. Install as /etc/vps-monitor/config.toml.
 server_id = "arch-dev"
+# network_interface = "eth0" # Set only after checking the host interface.
 timezone = "Asia/Yangon"
 database = "/var/lib/vps-monitor/monitor.sqlite"
 raw_retention_days = 30
@@ -32,3 +33,13 @@ daily_webhook_file = "/etc/vps-monitor/daily.webhook"
 incident_webhook_file = "/etc/vps-monitor/incident.webhook"
 timeout_seconds = 10
 retry_minutes = [1, 5, 15, 60]
+
+# Optional, separate dashboard command. Use the approved exact HTTPS host.
+# [web]
+# origin = "https://monitor.example.org"
+# rp_id = "monitor.example.org"
+
+# Optional users receiver. Match the alias keys in agent.json.
+# [users]
+# services = ["engine"]
+# containers = ["worker"]

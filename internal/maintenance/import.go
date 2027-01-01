@@ -28,28 +28,36 @@ func owned(info os.FileInfo, uid int) bool {
 }
 
 func read(root *os.Root, j job, uid int, now time.Time) (snapshot, bool) {
-	if root == nil {
+	data, ok := readOwned(root, j.source+".json", uid)
+	if !ok {
 		return snapshot{}, false
 	}
-	name := j.source + ".json"
+	return j.parse(data, now)
+}
+
+func readOwned(root *os.Root, name string, uid int) ([]byte, bool) {
+	if root == nil {
+		return nil, false
+	}
+
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || !owned(info, uid) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
-		return snapshot{}, false
+		return nil, false
 	}
 	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return snapshot{}, false
+		return nil, false
 	}
 	defer f.Close()
 	actual, err := f.Stat()
 	if err != nil || !os.SameFile(info, actual) || !owned(actual, uid) {
-		return snapshot{}, false
+		return nil, false
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil || len(data) > maxBytes {
-		return snapshot{}, false
+		return nil, false
 	}
-	return j.parse(data, now)
+	return data, true
 }
 
 func reconcile(ctx context.Context, src, dir string, uid int, now time.Time) ([]Status, error) {
@@ -187,4 +195,50 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return errors.New("unsupported maintenance schema")
 	}
 	return tx.Commit()
+}
+
+// Services reads only the administrator's bounded status summary.
+type Services struct {
+	At       time.Time `json:"observed_at"`
+	SSH      string    `json:"ssh"`
+	UFW      string    `json:"ufw"`
+	Fail2ban string    `json:"fail2ban"`
+}
+
+func ReadServices(now time.Time) Services {
+	const dir = "/var/lib/vps-monitor-reports"
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || !owned(info, 0) {
+		return Services{}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return Services{}
+	}
+	defer root.Close()
+	data, ok := readOwned(root, "services.json", 0)
+	if !ok {
+		return Services{}
+	}
+	return parseServices(data, now)
+}
+
+func parseServices(data []byte, now time.Time) Services {
+	var s Services
+	if !fields(data, "observed_at", "ssh", "ufw", "fail2ban") || json.Unmarshal(data, &s) != nil || s.At.Location() != time.UTC || s.At.After(now) || now.Sub(s.At) >= 15*time.Minute {
+		return Services{}
+	}
+	for _, v := range []string{s.SSH, s.Fail2ban} {
+		switch v {
+		case "active", "inactive", "failed", "unknown":
+		default:
+			return Services{}
+		}
+	}
+	switch s.UFW {
+	case "Status: active", "Status: inactive", "unknown":
+	default:
+		return Services{}
+	}
+	return s
 }

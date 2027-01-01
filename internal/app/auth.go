@@ -23,7 +23,7 @@ import (
 	dashboard "vps-monitor/web"
 )
 
-var usage = errors.New("usage: vps-monitor serve|status|report|doctor --config PATH OR vps-monitor collect --config PATH --collector PATH OR vps-monitor slack status|retry-failed EVENT_KEY --config PATH OR vps-monitor heartbeat HISTORY_DIR SERVER_ID CHANNEL_DIR OR vps-monitor db ACTION ... OR vps-monitor import-jobs OR vps-monitor auth-test PRIVATE_DIR serve|serve-fixtures|invite|pending|list|approve|reject|revoke|logout-all|recover [ID]")
+var usage = errors.New("usage: vps-monitor serve|status|report|doctor|users|dashboard|reconcile --config PATH OR vps-monitor collect --config PATH --collector PATH OR vps-monitor slack status|retry-failed EVENT_KEY --config PATH OR vps-monitor heartbeat HISTORY_DIR SERVER_ID CHANNEL_DIR OR vps-monitor db ACTION ... OR vps-monitor import-jobs OR vps-monitor auth-test PRIVATE_DIR serve|serve-fixtures|invite|pending|list|approve|reject|revoke|logout-all|recover [ID]")
 
 func Run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "slack" || args[0] == "report") {
@@ -36,10 +36,25 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return ingest.Collect(ctx, c, args[4])
 	}
-	if len(args) == 3 && (args[0] == "serve" || args[0] == "status" || args[0] == "doctor") && args[1] == "--config" {
+	if len(args) == 3 && (args[0] == "serve" || args[0] == "status" || args[0] == "users" || args[0] == "reconcile" || args[0] == "dashboard" || args[0] == "doctor") && args[1] == "--config" {
 		c, err := ingest.Load(args[2])
 		if err != nil {
 			return err
+		}
+		if args[0] == "users" {
+			return ingest.ServeUsers(ctx, c, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+		}
+		if args[0] == "reconcile" {
+			if err := reconcile(ctx, c, time.Now().UTC()); err != nil {
+				return errors.New("security reconciliation failed")
+			}
+			return nil
+		}
+		if args[0] == "dashboard" {
+			if err := serveProduction(ctx, c); err != nil {
+				return errors.New("dashboard unavailable, check identity, storage and listeners")
+			}
+			return nil
 		}
 		if args[0] == "doctor" {
 			if err := ingest.Doctor(c); err != nil {
@@ -142,6 +157,40 @@ func control(ctx context.Context, socket string, cmd auth.Command) (auth.Result,
 }
 
 func serve(ctx context.Context, dir, socket string, ready chan<- struct{}, fixtures bool) error {
+	dbPath := filepath.Join(dir, "auth-test.db")
+	if err := privateAuthFile(dbPath); err != nil {
+		return err
+	}
+	s, err := auth.Open(ctx, dbPath, time.Now)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	data := testDashboard{Service: s}
+	alias := "test-host"
+	if fixtures {
+		alias = "fixture-host"
+		data.feed = synthetic(time.Now().UTC())
+	}
+	return runWeb(ctx, s, alias, data, socket, uint32(os.Geteuid()), ready)
+}
+
+func privateAuthFile(dbPath string) error {
+	file, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
+	if err != nil {
+		return err
+	}
+	info, err := file.Stat()
+	file.Close()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Sys().(*syscall.Stat_t).Nlink != 1 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+		return errors.New("unsafe identity database")
+	}
+	return nil
+}
+
+type adminPeer struct{}
+
+func runWeb(ctx context.Context, s *auth.Service, alias string, data httpserver.Dashboard, socket string, uid uint32, ready chan<- struct{}) error {
 	local, err := net.Listen("unix", socket)
 	if err != nil {
 		return err
@@ -150,30 +199,26 @@ func serve(ctx context.Context, dir, socket string, ready chan<- struct{}, fixtu
 	if err := os.Chmod(socket, 0600); err != nil {
 		return err
 	}
-	dbPath := filepath.Join(dir, "auth-test.db")
-	file, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
-		return err
-	}
-	info, err := file.Stat()
-	file.Close()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
-		return errors.New("unsafe test database")
-	}
-	s, err := auth.Open(ctx, dbPath, time.Now)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	admin := &http.Server{Handler: http.HandlerFunc(s.Control), ReadTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
-	data := testDashboard{Service: s}
-	alias := "test-host"
-	if fixtures {
-		alias = "fixture-host"
-		data.feed = synthetic(time.Now().UTC())
-	}
+	admin := &http.Server{ReadTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			return context.WithValue(ctx, adminPeer{}, ingest.PeerMatches(c, uid))
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Context().Value(adminPeer{}) != true {
+				http.Error(w, "forbidden", 403)
+				return
+			}
+			if live, ok := data.(*liveDashboard); ok && r.URL.Path != "/" {
+				live.review(w, r)
+				return
+			}
+			s.Control(w, r)
+		})}
 	web := httpserver.NewWebServer(alias, s.Lookup, data, time.Now)
 	web.Handler = dashboard.Pages(s.Web(web.Handler))
+	if live, ok := data.(*liveDashboard); ok {
+		web.Handler = exactOrigin(live.host, web.Handler)
+	}
 	tcp, err := net.Listen("tcp4", web.Addr)
 	if err != nil {
 		return err

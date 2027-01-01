@@ -1,0 +1,26 @@
+[Unit]
+Description=VPS Monitor reconcile
+Requires=vps-monitor.service
+After=vps-monitor.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30s
+TimeoutStopSec=5s
+RestrictAddressFamilies=AF_UNIX
+ExecStart=/usr/local/lib/vps-monitor/vps-monitor reconcile --config /etc/vps-monitor/config.toml
+ReadWritePaths=/var/lib/vps-monitor
+User=vps-monitor
+Group=vps-monitor
+UMask=0077
+InaccessiblePaths=-/etc/vps-monitor/system.token -/etc/vps-monitor/incident.webhook -/etc/vps-monitor/daily.webhook -/etc/vps-monitor/users.token
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

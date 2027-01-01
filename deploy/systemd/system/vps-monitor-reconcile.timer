@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile protected summaries every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:30 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

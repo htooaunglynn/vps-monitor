@@ -1,6 +1,6 @@
 # Phase 2D | Cloudflare Tunnel and real-device verification
 
-**Status — operator instructions only. Publication is blocked on this checkout.** The [test server](../internal/app/auth.go) uses a separate test database and empty monitoring readers. Its [WebAuthn configuration](../internal/auth/store.go) pins the RP ID to `monitor.test`. Never publish `auth-test`, reuse its credentials or rewrite the Host header to make it work in production.
+**Status — operator instructions only. Publication requires the [production dashboard](optional-services.md) and owner verification.** The [test server](../internal/app/auth.go) uses a separate test database and empty monitoring readers. Its [WebAuthn configuration](../internal/auth/store.go) pins the RP ID to `monitor.test`. Never publish `auth-test`, reuse its credentials or rewrite the Host header to make it work in production.
 
 Use this procedure for [phase 2](implementation-plan.md#4-phase-2--v02-dashboard-and-passkeys), BR-07 through BR-10 and acceptance tests T04–T05. The owner authorizes publication and performs the device checks. The VPS administrator controls the connector, local approval and recovery. This document grants no change authority.
 

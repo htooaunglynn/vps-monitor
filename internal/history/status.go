@@ -47,7 +47,7 @@ func SystemStatus(ctx context.Context, path, server string, now time.Time) (Stat
 	}
 	defer tx.Rollback()
 	var started int64
-	if err = tx.QueryRowContext(ctx, "SELECT system_started FROM settings WHERE id=1 AND system_version IN (1,2)").Scan(&started); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT system_started FROM settings WHERE id=1 AND system_version IN (1,2,3)").Scan(&started); err != nil {
 		return v, err
 	}
 	if now.Sub(time.Unix(started, 0)) >= 15*time.Minute {
@@ -90,7 +90,7 @@ func SystemStatus(ctx context.Context, path, server string, now time.Time) (Stat
 	if err != nil {
 		return v, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT rule,peak_severity,last_value FROM alerts WHERE resolved_at IS NULL AND (server_id=? OR rule='backup') ORDER BY id", server)
+	rows, err := tx.QueryContext(ctx, "SELECT rule,peak_severity,CASE WHEN rule IN ('disk','sustained load') THEN last_value END FROM alerts WHERE resolved_at IS NULL AND (server_id=? OR rule='backup') ORDER BY id", server)
 	if err != nil {
 		return v, err
 	}

@@ -36,8 +36,8 @@ sample_and_send() {
 
 send_agent() {
     initialize || return 1
-    credential=/etc/vps-monitor/agent.token
-    socket=/run/vps-monitor/ingest.sock
+    credential=/etc/vps-monitor-agent/agent.token
+    socket=/run/vps-monitor-users/ingest.sock
     state=$runtime/vps-monitor-agent.json
     (flock -n 9 && sample_and_send) 9>"$runtime/vps-monitor-agent.lock"
 }

@@ -74,6 +74,10 @@ func (m Sample) Validate(server, mount string, now time.Time) error {
 }
 
 func (s *SystemStore) Accept(ctx context.Context, m Sample, now time.Time) error {
+	return s.AcceptWithTrends(ctx, m, now, Trends{})
+}
+
+func (s *SystemStore) AcceptWithTrends(ctx context.Context, m Sample, now time.Time, trends Trends) error {
 	if err := m.Validate(s.server, s.policy.Mount, now); err != nil {
 		return err
 	}
@@ -108,6 +112,9 @@ func (s *SystemStore) Accept(ctx context.Context, m Sample, now time.Time) error
 		}
 		return nil
 	}
+	if err := trends.save(ctx, tx, m, slot); err != nil {
+		return err
+	}
 	var newer bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM metric_snapshots WHERE
  server_id=? AND source=? AND mount=? AND slot_utc>?)`, m.Server, m.Source, m.Mount, slot).Scan(&newer)
@@ -115,6 +122,16 @@ func (s *SystemStore) Accept(ctx context.Context, m Sample, now time.Time) error
 		return err
 	}
 	if !newer && now.Sub(m.Observed) < 15*time.Minute {
+		if err = s.streak(ctx, tx, "system", "CPU", m.Observed, m.CPU, m.CPU > 90, m.CPU <= 85, false); err != nil {
+			return err
+		}
+		mem := 100 * float64(m.Total-m.Available) / float64(m.Total)
+		// Available <10% or >=15%, without multiplying large byte counts.
+		high := m.Available <= (m.Total-1)/10
+		low := m.Available >= m.Total/20*3+(m.Total%20*3+19)/20
+		if err = s.streak(ctx, tx, "system", "Memory", m.Observed, mem, high, low, false); err != nil {
+			return err
+		}
 		if err = s.disk(ctx, tx, m); err != nil {
 			return err
 		}
@@ -244,7 +261,12 @@ func migrateSystem(ctx context.Context, db *sql.DB, now time.Time) error {
 		if _, err = tx.ExecContext(ctx, deliveryMigration); err != nil {
 			return err
 		}
+		fallthrough
 	case 2:
+		if _, err = tx.ExecContext(ctx, signalsMigration); err != nil {
+			return err
+		}
+	case 3:
 	default:
 		return invalid
 	}
@@ -265,6 +287,7 @@ func (s *SystemStore) Cleanup(ctx context.Context, now time.Time) error {
 		days int
 		sql  string
 	}{
+		{30, expireObservations},
 		{90, "DELETE FROM notification_logs WHERE rowid IN (SELECT rowid FROM notification_logs WHERE state='sent' AND sent_at<? LIMIT 500)"},
 		{365, "DELETE FROM metric_hourly WHERE rowid IN (SELECT rowid FROM metric_hourly WHERE hour_utc+3600<=? LIMIT 500)"},
 	} {

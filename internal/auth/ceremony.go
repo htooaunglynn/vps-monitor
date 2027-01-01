@@ -53,13 +53,13 @@ func keyID(raw []byte) string { return base64.RawURLEncoding.EncodeToString(dige
 func (s *Service) verify(ctx context.Context, tx *sql.Tx, registration bool, session wa.SessionData, body []byte) (*wa.Credential, error) {
 	if registration {
 		parsed, err := protocol.ParseCredentialCreationResponseBytes(body)
-		if err != nil || parsed.Response.CollectedClientData.Origin != Origin {
+		if err != nil || parsed.Response.CollectedClientData.Origin != s.origin {
 			return nil, denied
 		}
 		return s.webauthn.CreateCredential(s.owner, session, parsed)
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(body)
-	if err != nil || parsed.Response.CollectedClientData.Origin != Origin {
+	if err != nil || parsed.Response.CollectedClientData.Origin != s.origin {
 		return nil, denied
 	}
 	return s.webauthn.ValidateDiscoverableLogin(func(raw, handle []byte) (wa.User, error) {

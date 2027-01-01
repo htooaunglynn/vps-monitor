@@ -387,3 +387,41 @@ func TestRegistrationChecks(t *testing.T) {
 		t.Fatal("unexpected pending key")
 	}
 }
+
+func TestProductionOriginBinding(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "auth.sqlite")
+	host := "dash.example.org"
+	origin := "https://" + host
+	open := func(host, origin string) (*Service, error) {
+		return OpenProduction(t.Context(), path, host, origin, time.Now)
+	}
+	for _, pair := range [][2]string{{rpID, Origin}, {host, "http://" + host}, {host, origin + "/"}, {host, Origin}, {"a..b", "https://a..b"}} {
+		if s, err := open(pair[0], pair[1]); err == nil {
+			s.Close()
+			t.Fatal("accepted invalid origin")
+		}
+	}
+	s, err := open(host, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []string{origin, Origin} {
+		req := httptest.NewRequest("POST", origin+"/api/v1/auth/login/begin", bytes.NewReader([]byte("{}")))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", o)
+		w := httptest.NewRecorder()
+		s.Web(nil).ServeHTTP(w, req)
+		if (o == origin && (w.Code != 200 || !bytes.Contains(w.Body.Bytes(), []byte(host)))) || (o != origin && w.Code != 403) {
+			t.Fatal(w.Code)
+		}
+	}
+	s.Close()
+	if s, err := open("other.example.org", "https://other.example.org"); err == nil {
+		s.Close()
+		t.Fatal("changed origin")
+	}
+	if s, err := Open(t.Context(), path, time.Now); err == nil {
+		s.Close()
+		t.Fatal("test mode reused production credentials")
+	}
+}

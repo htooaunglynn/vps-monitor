@@ -1,6 +1,6 @@
 # v1.0 release readiness checklist
 
-**Status — pending owner verification.** The local benchmark is complete. Host collection, ingestion and Slack dispatch have local test coverage. Live execution and delivery still need owner verification. The dashboard uses fixtures. Keep the release pending until each applicable gate has evidence for the reviewed revision.
+**Status — pending owner verification.** The local benchmark is complete. Host collection, ingestion and Slack dispatch have local test coverage. Live execution and delivery still need owner verification. The production dashboard uses SQLite. Device and host validation remain open. Keep the release pending until each applicable gate has evidence for the reviewed revision.
 
 Record the revision, UTC window, environment, result, redacted evidence location and reviewer for each check. Keep operational details outside Git. Preserve failures and record the correction and retest.
 

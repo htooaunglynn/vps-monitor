@@ -86,6 +86,8 @@ func expire(ctx context.Context, db *sql.DB, stmt string, cut int64) error {
 	}
 }
 
+const expireObservations = "DELETE FROM observations WHERE rowid IN (SELECT rowid FROM observations WHERE slot<? LIMIT 500)"
+
 func prune(ctx context.Context, dir string, db *sql.DB, c config, now time.Time) error {
 	var allowed bool
 	if err := db.QueryRowContext(ctx, `SELECT verified_day IS ? AND NOT EXISTS(SELECT 1 FROM alerts WHERE rule='backup' AND resolved_at IS NULL) FROM settings`, day(now)).Scan(&allowed); err != nil || !allowed {
@@ -106,6 +108,11 @@ func prune(ctx context.Context, dir string, db *sql.DB, c config, now time.Time)
 		}
 	}
 	year := now.AddDate(0, 0, -365).Unix()
+	if cVersion(ctx, db) == 3 {
+		if err := expire(ctx, db, expireObservations, now.AddDate(0, 0, -30).Unix()); err != nil {
+			return err
+		}
+	}
 	if err := expire(ctx, db, "DELETE FROM notification_logs WHERE rowid IN (SELECT rowid FROM notification_logs WHERE state='sent' AND sent_at<? LIMIT 500)", now.AddDate(0, 0, -90).Unix()); err != nil {
 		return err
 	}
@@ -124,7 +131,7 @@ func prune(ctx context.Context, dir string, db *sql.DB, c config, now time.Time)
 			return err
 		}
 		stmt := "DELETE FROM maintenance_runs WHERE (source,scheduled_at) IN (SELECT source,scheduled_at FROM maintenance_runs WHERE scheduled_at<? LIMIT 500)"
-		if name == authFile {
+		if name == authFile || name == productionAuth {
 			stmt = "DELETE FROM audit_logs WHERE id IN (SELECT id FROM audit_logs WHERE at<? LIMIT 500)"
 		}
 		err = expire(ctx, other, stmt, year)

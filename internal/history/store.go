@@ -60,6 +60,7 @@ func open(path, mode string) (*sql.DB, error) {
 
 const mainFile = "monitor.sqlite"
 const jobsFile = "maintenance.sqlite"
+const productionAuth = "auth.sqlite"
 const authFile = "auth-test.db"
 
 func initStore(ctx context.Context, dir, key string) error {
@@ -94,8 +95,11 @@ func initStore(ctx context.Context, dir, key string) error {
 	if _, err = tx.ExecContext(ctx, schema); err != nil {
 		return err
 	}
-	present := func(name string) bool { _, err := os.Lstat(filepath.Join(dir, name)); return !os.IsNotExist(err) }
-	if _, err = tx.ExecContext(ctx, "INSERT INTO settings VALUES(1,'vps-monitor-v1',?,?,?,NULL)", key, present(jobsFile), present(authFile)); err != nil {
+	c, err := inventory(dir, key)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO settings VALUES(1,'vps-monitor-v1',?,?,?,NULL)", key, c.jobs, c.auth); err != nil {
 		return err
 	}
 	err = tx.Commit()
@@ -144,4 +148,54 @@ func record(ctx context.Context, db *sql.DB, now time.Time, success bool) error 
 		return err
 	}
 	return tx.Commit()
+}
+
+// Inventory codes preserve the original 0 (none) and 1 (test) values.
+// Production identities and test identities must never share a state directory.
+func inventory(dir, key string) (config, error) {
+	c := config{key: key}
+	for _, name := range []string{jobsFile, authFile, productionAuth} {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return config{}, invalid
+		}
+		switch name {
+		case jobsFile:
+			c.jobs = true
+		case authFile:
+			c.auth = 1
+		case productionAuth:
+			if c.auth != 0 {
+				return config{}, invalid
+			}
+			c.auth = 2
+		}
+	}
+	return c, nil
+}
+
+// Enrollment only adds stores. Never accept a lost store or a changed key.
+func enroll(ctx context.Context, dir string, db *sql.DB, old config, key string) error {
+	if _, err := age.ParseX25519Recipient(key); err != nil || old.key != "" && key != old.key {
+		return invalid
+	}
+	next, err := inventory(dir, key)
+	if err != nil || old.jobs && !next.jobs || old.auth != 0 && next.auth != old.auth {
+		return invalid
+	}
+	if err := verify(ctx, db, mainFile, old); err != nil {
+		return invalid
+	}
+	for _, name := range next.files()[1:] {
+		if checkFile(ctx, filepath.Join(dir, name), next) != nil {
+			return invalid
+		}
+	}
+	if old == next {
+		return nil
+	}
+	return changedOne(db.ExecContext(ctx, "UPDATE settings SET recipient=?,jobs=?,auth=?,verified_day=NULL WHERE id=1 AND recipient=? AND jobs=? AND auth=?", next.key, next.jobs, next.auth, old.key, old.jobs, old.auth))
 }

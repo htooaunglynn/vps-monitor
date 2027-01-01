@@ -24,7 +24,10 @@ def check_archive(stage, archive, revision):
         for job in ("collect", "report", "backup", "prune", "heartbeat@")
         for kind in ("service", "timer")
     }
-    expected = units | {"vps-monitor", "metrics.sh", "config.example.toml", "REVISION"}
+    units.update({"vps-monitor-users.service","vps-monitor-dashboard.service",
+                  "vps-monitor-reconcile.service","vps-monitor-reconcile.timer",
+                  "vps-monitor-agent.service","vps-monitor-agent.timer"})
+    expected = units | {"agent-metrics.sh","send.sh","memory.jq","agent.example.json"} | {"vps-monitor", "metrics.sh", "config.example.toml", "REVISION"}
     require(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", revision), "invalid revision")
     require({p.name for p in stage.iterdir()} == expected, "unexpected stage contents")
     with tarfile.open(archive, "r:gz") as bundle:
@@ -40,7 +43,7 @@ def check_archive(stage, archive, revision):
             require(path.is_file() and not path.is_symlink(), "invalid staged file")
             require(member.mode & 0o7022 == 0 and member.mode == path.stat().st_mode & 0o777,
                     "unsafe or changed archive permissions")
-            if name in ("vps-monitor", "metrics.sh"):
+            if name in ("vps-monitor", "metrics.sh", "agent-metrics.sh", "send.sh"):
                 require(member.mode & 0o100, "missing executable bit")
             require(member.size == path.stat().st_size and
                     bundle.extractfile(member).read() == path.read_bytes(), "archive mismatch")

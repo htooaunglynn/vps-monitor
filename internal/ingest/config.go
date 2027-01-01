@@ -16,14 +16,20 @@ import (
 )
 
 type Config struct {
-	Server    string `toml:"server_id"`
-	Timezone  string `toml:"timezone"`
-	Database  string `toml:"database"`
-	RawDays   int    `toml:"raw_retention_days"`
-	SentDays  int    `toml:"completed_delivery_retention_days"`
+	Interface string    `toml:"network_interface"`
+	Users     Selection `toml:"users"`
+	Server    string    `toml:"server_id"`
+	Timezone  string    `toml:"timezone"`
+	Database  string    `toml:"database"`
+	RawDays   int       `toml:"raw_retention_days"`
+	SentDays  int       `toml:"completed_delivery_retention_days"`
 	Ingestion struct {
 		System System `toml:"system"`
 	} `toml:"ingestion"`
+	Web struct {
+		Origin string `toml:"origin"`
+		RPID   string `toml:"rp_id"`
+	} `toml:"web"`
 	Disk history.DiskPolicy `toml:"disk"`
 
 	Report struct {
@@ -91,6 +97,9 @@ func Load(path string) (Config, error) {
 		return Config{}, badConfig
 	}
 	s := c.Ingestion.System
+	if c.Interface != "" && (!alias.MatchString(c.Interface) || len(c.Interface) > 15) {
+		return Config{}, badConfig
+	}
 	if !alias.MatchString(c.Server) || c.Timezone != "Asia/Yangon" || !c.Disk.Valid() ||
 		c.RawDays != 30 || c.SentDays != 90 || s.Slot != 300 || s.Age != 900 || s.Future != 60 || s.Stale != 900 ||
 		s.Body < 1 || s.Body > 16384 || s.Mode != "0660" && s.Mode != "0600" || !alias.MatchString(s.Peer) ||

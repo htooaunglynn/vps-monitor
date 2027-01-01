@@ -9,7 +9,7 @@ initialize() {
     runtime=/run/user/$uid
     root=/sys/fs/cgroup
     membership=/proc/self/cgroup
-    config=$(validate_config < /etc/vps-monitor/agent.json) || return 1
+    config=$(validate_config < /etc/vps-monitor-agent/agent.json) || return 1
 }
 
 validate_config() {
@@ -19,7 +19,7 @@ validate_config() {
           all(to_entries[]; (.key|name) and (.value|name));
       select(length==1) | .[0] | select(keys==["containers","server_id","services"] and
         (.server_id|name) and (.containers|selection) and (.services|selection) and
-        all(.services[]; endswith(".service")))'
+        (.services.engine == null or .services.engine == "docker.service") and all(.services[]; endswith(".service")))'
 }
 
 # The user manager and interactive sessions are siblings. Measure their common slice.

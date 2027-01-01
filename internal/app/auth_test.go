@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,6 +99,27 @@ func TestServeShutdown(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != want {
 			t.Fatalf("%s got %d", path, resp.StatusCode)
+		}
+	}
+}
+
+func TestProductionHostBoundary(t *testing.T) {
+	const host = "dash.example.org"
+	h := exactOrigin(host, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	for _, tc := range []struct {
+		host, origin string
+		want         int
+	}{
+		{host, "https://" + host, 204}, {host, "", 204}, {"monitor.test", "", 403}, {host, auth.Origin, 403},
+	} {
+		r := httptest.NewRequest("GET", "https://"+tc.host+"/api/v1/overview", nil)
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatal(w.Code)
 		}
 	}
 }

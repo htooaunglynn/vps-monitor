@@ -16,8 +16,9 @@ import (
 )
 
 type config struct {
-	key        string
-	jobs, auth bool
+	key  string
+	jobs bool
+	auth int
 }
 
 func configuration(ctx context.Context, db *sql.DB) (config, error) {
@@ -31,10 +32,26 @@ func (c config) files() []string {
 	if c.jobs {
 		files = append(files, jobsFile)
 	}
-	if c.auth {
+	if c.auth == 2 {
+		files = append(files, productionAuth)
+	} else if c.auth == 1 {
 		files = append(files, authFile)
 	}
 	return files
+}
+
+func cVersion(ctx context.Context, db *sql.DB) int {
+	var n int
+	if db.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('settings') WHERE name='system_version'").Scan(&n) != nil {
+		return -1
+	}
+	if n == 0 {
+		return 0
+	}
+	if db.QueryRowContext(ctx, "SELECT system_version FROM settings WHERE id=1").Scan(&n) != nil || n < 1 || n > 3 {
+		return -1
+	}
+	return n
 }
 
 func verify(ctx context.Context, db *sql.DB, name string, c config) error {
@@ -47,6 +64,14 @@ func verify(ctx context.Context, db *sql.DB, name string, c config) error {
 	var query string
 	switch name {
 	case mainFile:
+		switch cVersion(ctx, db) {
+		case -1:
+			return invalid
+		case 3:
+			if err := db.QueryRowContext(ctx, "SELECT count(*)=2 FROM sqlite_schema WHERE type='table' AND name IN ('observations','signal_state')").Scan(&ok); err != nil || !ok {
+				return invalid
+			}
+		}
 		got, err := configuration(ctx, db)
 		if err != nil || got != c {
 			return invalid
@@ -58,7 +83,12 @@ func verify(ctx context.Context, db *sql.DB, name string, c config) error {
  FROM metric_snapshots s,metric_hourly h,alerts a,notification_logs n,security_reports r,settings LIMIT 0`
 	case jobsFile:
 		query = "SELECT source,scheduled_at,report FROM maintenance_runs LIMIT 0"
-	case authFile:
+	case authFile, productionAuth:
+		if name == productionAuth {
+			if err := db.QueryRowContext(ctx, "SELECT count(*)=1 FROM web_identity WHERE id=1 AND origin LIKE 'https://%'").Scan(&ok); err != nil || !ok {
+				return invalid
+			}
+		}
 		if err := db.QueryRowContext(ctx, "SELECT count(*)=1 AND length(id)>0 FROM owner").Scan(&ok); err != nil || !ok {
 			return invalid
 		}

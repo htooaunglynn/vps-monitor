@@ -73,7 +73,7 @@ func Collect(ctx context.Context, c Config, path string) error {
 			if err != nil {
 				return nil, err
 			}
-			if !matches(conn, uid) {
+			if !PeerMatches(conn, uid) {
 				conn.Close()
 				return nil, badConfig
 			}

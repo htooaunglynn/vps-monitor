@@ -19,7 +19,7 @@ mkdir restored
 age --decrypt -i "$IDENTITY" -o snapshot.tar "$ARCHIVE"
 python3 - <<'PY'
 import shutil, tarfile
-allowed = {"monitor.sqlite", "maintenance.sqlite", "auth-test.db"}
+allowed = {"monitor.sqlite", "maintenance.sqlite", "auth-test.db", "auth.sqlite"}
 seen = set()
 with tarfile.open("snapshot.tar", "r:") as archive:
     for entry in archive:
@@ -58,8 +58,9 @@ UPDATE settings SET verified_day=NULL;
 UPDATE notification_logs SET state='held' WHERE state!='sent';
 COMMIT;
 SQL
-if [[ -f candidate/auth-test.db ]]; then
-  sqlite3 -bail candidate/auth-test.db <<'SQL'
+for auth in candidate/auth-test.db candidate/auth.sqlite; do
+  [[ -f "$auth" ]] || continue
+  sqlite3 -bail "$auth" <<'SQL'
 BEGIN IMMEDIATE;
 DELETE FROM sessions;
 DELETE FROM auth_invitations;
@@ -70,7 +71,7 @@ SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM auth_invitations)
  + (SELECT count(*) FROM auth_challenges)
  + (SELECT count(*) FROM passkeys WHERE state IN ('approved','pending'));
 SQL
-fi
+done
 "$BIN" db verify "$work/candidate"
 ```
 

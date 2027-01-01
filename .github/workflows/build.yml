@@ -49,6 +49,8 @@ jobs:
           go test -p 1 -count=1 ./...
           bash -n collectors/system/metrics.sh
           bash tests/collectors/metrics_test.sh
+          bash collectors/user/test.sh
+          VPS_MONITOR_TEST_LOOPBACK=1 go test -p 1 -count=1 -run 'TestServeShutdown|TestWebLoopback' ./internal/app ./internal/httpserver
           python3 -c 'import tomllib; tomllib.load(open("deploy/config.example.toml", "rb"))'
           umask 022
           stage=$(mktemp -d)
@@ -63,11 +65,15 @@ jobs:
           fi
           cp collectors/system/metrics.sh deploy/config.example.toml "$stage/"
           cp deploy/systemd/system/vps-monitor{.service,-{collect,report,backup,prune,heartbeat@}.{service,timer}} "$stage/"
+          cp deploy/systemd/system/vps-monitor-{users.service,dashboard.service,reconcile.service,reconcile.timer} "$stage/"
+          cp deploy/systemd/user/vps-monitor-agent.{service,timer} deploy/agent.example.json collectors/user/{send.sh,memory.jq} "$stage/"
+          cp collectors/user/metrics.sh "$stage/agent-metrics.sh"
           printf '%s\n' "$GITHUB_SHA" > "$stage/REVISION"
           # Validate dependencies on the runner without installing the binary.
           units=$(mktemp -d)
           cp "$stage"/*.{service,timer} "$units/"
           sed -i "s|^ExecStart=/usr/local/lib/vps-monitor/vps-monitor |ExecStart=$stage/vps-monitor |" "$units"/*.service
+          sed -i "s|^ExecStart=/usr/local/lib/vps-monitor/user/send.sh|ExecStart=$stage/send.sh|" "$units/vps-monitor-agent.service"
           systemd-analyze verify --man=no "$units"/*.{service,timer}
           tar -C "$stage" -czf vps-monitor-linux-amd64.tar.gz .
           python3 tests/release/check.py "$stage" vps-monitor-linux-amd64.tar.gz "$GITHUB_SHA"

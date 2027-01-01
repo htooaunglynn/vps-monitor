@@ -1,0 +1,12 @@
+[Unit]
+Description=Send selected advisory workload metrics
+ConditionUser=agent
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/vps-monitor/user/send.sh
+TimeoutStartSec=45s
+TimeoutStopSec=5s
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX

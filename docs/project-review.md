@@ -1,4 +1,6 @@
-# Release gap review
+# Baseline release gap review
+
+**Historical assessment of the pre-integration checkout.** See the [current module status](../README.md#implementation-progress) and [rollout guide](optional-services.md) for changes since this review.
 
 **v0.1 is ready for a controlled VM trial after artifact verification.** The local pipeline exists in `6e94f22`. Its release gates are still open. The test dashboard must stay private and separate from operational data.
 

@@ -84,7 +84,7 @@ func TestLocalIngestion(t *testing.T) {
 	must(t, err)
 	defer store.Close()
 	var log bytes.Buffer
-	h := receiver{store, secret, s.Body, func() time.Time { return now }, slog.New(slog.NewJSONHandler(&log, nil))}
+	h := receiver{store, secret, s.Body, func() time.Time { return now }, slog.New(slog.NewJSONHandler(&log, nil)), nil, ""}
 	start := func(peer uint32) func() {
 		l, err := listen(s)
 		must(t, err)

@@ -1,0 +1,35 @@
+[Unit]
+Description=VPS Monitor dashboard
+Requires=vps-monitor.service
+After=vps-monitor.service
+
+[Service]
+Type=exec
+Restart=on-failure
+RestartSec=15s
+RuntimeDirectory=vps-monitor-dashboard
+RuntimeDirectoryMode=0700
+TimeoutStartSec=30s
+TimeoutStopSec=5s
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+ExecStart=/usr/local/lib/vps-monitor/vps-monitor dashboard --config /etc/vps-monitor/config.toml
+ReadWritePaths=/var/lib/vps-monitor
+User=vps-monitor
+Group=vps-monitor
+UMask=0077
+InaccessiblePaths=-/etc/vps-monitor/system.token -/etc/vps-monitor/incident.webhook -/etc/vps-monitor/daily.webhook -/etc/vps-monitor/users.token
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

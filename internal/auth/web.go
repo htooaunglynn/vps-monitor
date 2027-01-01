@@ -59,12 +59,12 @@ func (s *Service) Web(reads http.Handler) http.Handler {
 			http.Error(w, "method not allowed", 405)
 			return
 		}
-		if r.URL.RawQuery != "" || r.Host != rpID {
+		if r.URL.RawQuery != "" || r.Host != s.host {
 			http.Error(w, "forbidden", 403)
 			return
 		}
 		origins := r.Header.Values("Origin")
-		if (method == "POST" || len(origins) > 0) && (len(origins) != 1 || origins[0] != Origin) {
+		if (method == "POST" || len(origins) > 0) && (len(origins) != 1 || origins[0] != s.origin) {
 			http.Error(w, "forbidden", 403)
 			return
 		}

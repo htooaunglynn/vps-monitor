@@ -59,12 +59,16 @@ func listen(s System) (*net.UnixListener, error) {
 	return l, nil
 }
 
-func matches(c net.Conn, uid uint32) bool {
-	raw, err := c.(*net.UnixConn).SyscallConn()
+func PeerMatches(c net.Conn, uid uint32) bool {
+	u, ok := c.(*net.UnixConn)
+	if !ok {
+		return false
+	}
+	raw, err := u.SyscallConn()
 	if err != nil {
 		return false
 	}
-	ok := false
+	ok = false
 	return raw.Control(func(fd uintptr) { ok = peerMatches(int(fd), uid) }) == nil && ok
 }
 
@@ -73,7 +77,7 @@ func serve(ctx context.Context, l *net.UnixListener, uid uint32, h receiver) err
 		ErrorLog:    slog.NewLogLogger(slog.DiscardHandler, slog.LevelError),
 		BaseContext: func(net.Listener) context.Context { return ctx },
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			if !matches(c, uid) {
+			if !PeerMatches(c, uid) {
 				return ctx
 			}
 			return context.WithValue(ctx, authorizedPeer{}, true)
@@ -92,7 +96,9 @@ func serve(ctx context.Context, l *net.UnixListener, uid uint32, h receiver) err
 		case <-done:
 			return errors.New("ingestion listener stopped")
 		case <-ticker.C:
-			cleanup(ctx, h)
+			if h.users == nil {
+				cleanup(ctx, h)
+			}
 		}
 	}
 }
@@ -188,7 +194,7 @@ func Serve(ctx context.Context, c Config, log *slog.Logger, now func() time.Time
 		return errors.New("system storage initialization failed")
 	}
 	defer store.Close()
-	h := receiver{store, token, s.Body, now, log}
+	h := receiver{store, token, s.Body, now, log, nil, c.Interface}
 	cleanup(ctx, h)
 	if err := notifyReady(ctx, os.Getenv("NOTIFY_SOCKET")); err != nil {
 		return err

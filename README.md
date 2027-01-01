@@ -13,10 +13,12 @@ A personal monitor for one Arch Linux development VPS. Its purpose is to help th
 | Release | Working locally | Still needed |
 |---|---|---|
 | v0.1 · Host monitor | Collector, authenticated ingestion, SQLite, disk incidents, Slack retries, 08:00 Myanmar report, offline checks and mock readiness | Reviewed Linux artifact, VM installation, 24-hour observation and live Slack receipts |
-| v0.2 · Dashboard | Embedded pages and passkeys on a test origin with empty or synthetic data | Production identity, live history and delivery queries, HTTPS and device tests |
-| v0.3 · Maintenance | Summary importer, fixture security checks and resource rules | Trusted producers, schedules and persistent incident delivery |
-| v0.4 · Workloads | User collector and fixture views of account pressure and Docker | Authorized user ingestion, storage, timer and host checks |
-| v1.0 · Recovery | Isolated backups, pruning, heartbeat and generated-data benchmarks | Complete storage coverage, provider setup, restore and outage drills, live capacity measurements |
+| v0.2 · Dashboard | Pinned passkey identity, local peer checks and SQLite readers | Approved origin, HTTPS, device and recovery checks |
+| v0.3 · Maintenance | Reconciliation, resource trends, persistent warnings and timer templates | Host-specific protected producers, deadlines and installed checks |
+| v0.4 · Workloads | Separate users receiver, advisory history, incidents and user timer | Host permissions, workload comparison and credential rotation |
+| v1.0 · Recovery | Explicit backup enrollment, pruning, heartbeat and generated-data benchmarks | Provider setup, restore and outage drills, live capacity measurements |
+
+Follow the [optional service rollout](docs/optional-services.md) after the VM trial. The new system schema requires a consistent rollback copy before upgrade.
 
 See the [requirement review](docs/project-review.md) and [implementation plan](docs/implementation-plan.md). The dashboard command `auth-test` is for local development only. Never expose it through a tunnel.
 
@@ -123,7 +125,7 @@ See the [heartbeat contract](docs/architecture.md#phase-5b-independent-heartbeat
 
 ### Phase 5A backups and retention
 
-Run `go test -count=1 ./internal/history` for generated history, encrypted restore, transfer failures, alert transitions and pruning. Tests create temporary directories and an ephemeral age identity. Live ingestion and Slack dispatch remain pending.
+Run `go test -count=1 ./internal/history` for generated history, encrypted restore, transfer failures, alert transitions and pruning. Tests create temporary directories and an ephemeral age identity. Live acceptance is pending.
 
 The local CLI expects existing, dedicated directories owned by the caller, mode 0700. For an isolated manual exercise set `AGE_RECIPIENT` to an age X25519 **public** recipient from a separate recovery machine. Keep the identity off the VPS. The following uses a temporary local stand-in for the remote filesystem.
 
@@ -136,7 +138,7 @@ go run ./cmd/vps-monitor db verify "$state"
 go run ./cmd/vps-monitor db prune "$state"
 ```
 
-Initialize once. The command refuses to overwrite an existing monitor.sqlite. It includes maintenance.sqlite and auth-test.db only if present at initialization. Keep test authentication separate from production. Verify checks an unpacked database directory. To check recovery, decrypt the archive offline with age, extract into an empty private directory, run `db verify` there and compare a known reading. Block outbound delivery and reconcile credentials, sessions and pending messages before any restart.
+Initialize once. The command refuses to overwrite an existing monitor.sqlite. Use `db enroll` on existing history to include newly enabled maintenance.sqlite and auth.sqlite stores. Keep test authentication separate from production. Verify checks an unpacked database directory. To check recovery, decrypt the archive offline with age, extract into an empty private directory, run `db verify` there and compare a known reading. Block outbound delivery and reconcile credentials, sessions and pending messages before any restart.
 
 The [backup timer](deploy/systemd/system/vps-monitor-backup.timer) and [prune timer](deploy/systemd/system/vps-monitor-prune.timer) are uninstalled templates. Before enabling either, review the [storage and recovery contract](docs/architecture.md#8-backup-capacity-and-recovery), test the mounted destination and rehearse an offline restore. Pause both timers on failure and preserve verified archives.
 
@@ -144,22 +146,22 @@ The [backup timer](deploy/systemd/system/vps-monitor-backup.timer) and [prune ti
 
 Open **Workloads** after signing in with [the fixture dashboard](#phase-3b-fixture-dashboard). Compare 24 hours of host and agent memory on the same five-minute timeline. Check the two source ages, agent maximum, pressure, OOM kills and selected services and containers. **Alerts** includes the agent memory warning. Ordinary `serve` mode starts empty.
 
-Run `go test -count=1 ./internal/monitor -run Agent` to replay the [alert and isolation cases](docs/architecture.md#phase-4b-workloads). The fixtures use independent in-memory streams. Live collector ingestion and review commands remain pending.
+Run `go test -count=1 ./internal/monitor -run Agent` to replay the [alert and isolation cases](docs/architecture.md#phase-4b-workloads). The fixtures use independent in-memory streams. The separate users receiver and control socket require host validation.
 
 ### Phase 4A agent collector
 
 Run `bash collectors/user/test.sh` with Bash and jq for synthetic checks. No credentials, Docker daemon or Linux host are needed for these tests.
 
-On Arch Linux the standalone [collector](collectors/user/metrics.sh) runs as `agent` with cgroup v2, GNU coreutils, jq, a systemd user manager and the rootless Docker CLI. Use [agent.example.json](deploy/agent.example.json) as the template for an administrator-controlled `/etc/vps-monitor/agent.json`. Map public aliases to the exact local units and containers to check. Use empty objects for empty selections.
+On Arch Linux the standalone [collector](collectors/user/metrics.sh) runs as `agent` with cgroup v2, GNU coreutils, jq, a systemd user manager and the rootless Docker CLI. Use [agent.example.json](deploy/agent.example.json) as the template for an administrator-controlled `/etc/vps-monitor-agent/agent.json`. Map public aliases to the exact local units and containers to check. Use empty objects for empty selections.
 
 - `bash collectors/user/metrics.sh` prints one advisory JSON observation without a credential or submission. This preview has no prior OOM baseline.
-- [send.sh](collectors/user/send.sh) adds flock and curl. It needs a dedicated agent credential and an authorized Unix receiver. The receiver and timer are pending. See the [agent contract](docs/architecture.md#phase-4a-agent-observations) before enabling delivery.
+- [send.sh](collectors/user/send.sh) adds flock and curl. It needs a dedicated agent credential and an authorized Unix receiver. The receiver and timer are optional. See the [agent contract](docs/architecture.md#phase-4a-agent-observations) before enabling delivery.
 
 ### Phase 3A job import
 
 Run `go test -count=1 ./internal/maintenance` for isolated reconciliation tests. The [report contract](docs/architecture.md#phase-3a-job-reports) defines the four approved inputs and includes a synthetic example.
 
-Once protected readers and private storage are provisioned, the installed service account can run `vps-monitor import-jobs`. It prints one JSON array with a status per source. Check each state even on exit zero. A storage failure exits nonzero. No job is launched. Live reader integration, automatic scheduling and dashboard wiring are pending.
+Once protected readers and private storage are provisioned, the installed service account can run `vps-monitor import-jobs`. It prints one JSON array with a status per source. Check each state even on exit zero. A storage failure exits nonzero. No job is launched. The reconcile timer connects these results to history and the dashboard once the host supplies trusted summaries.
 
 ### Phase 3B fixture dashboard
 

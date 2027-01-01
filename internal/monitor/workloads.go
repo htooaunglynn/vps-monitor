@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"errors"
 	"strconv"
 	"time"
 )
@@ -15,6 +16,19 @@ func (l Limit) MarshalJSON() ([]byte, error) {
 		return []byte(`"max"`), nil
 	}
 	return []byte(strconv.FormatInt(int64(l), 10)), nil
+}
+
+func (l *Limit) UnmarshalJSON(data []byte) error {
+	if string(data) == `"max"` {
+		*l = Unlimited
+		return nil
+	}
+	n, err := strconv.ParseUint(string(data), 10, 53)
+	if err != nil {
+		return errors.New("invalid limit")
+	}
+	*l = Limit(n)
+	return nil
 }
 
 type AgentMemory struct {
@@ -57,9 +71,9 @@ type Workloads struct {
 	Items     []AgentPoint `json:"items"`
 }
 
-// Round the threshold up to the first qualifying byte without multiplying
+// Threshold rounds the threshold up to the first qualifying byte without multiplying
 // the full limit by a percentage or rounding a floating-point ratio.
-func threshold(limit Limit, percent int64) int64 {
+func Threshold(limit Limit, percent int64) int64 {
 	n := int64(limit)
 	return n/100*percent + (n%100*percent+99)/100
 }
@@ -110,12 +124,12 @@ func (e *engine) agent(rows []Agent, reviewed, now time.Time) {
 		if measured && m.Max != nil && *m.Max > 0 {
 			value = 100 * float64(*m.Current) / float64(*m.Max)
 			unit = "%"
-			if *m.Current >= threshold(*m.Max, 90) {
+			if *m.Current >= Threshold(*m.Max, 90) {
 				s.high++
 			} else {
 				s.high = 0
 			}
-			if *m.Current < threshold(*m.Max, 85) && m.Kills != nil && *m.Kills == 0 {
+			if *m.Current < Threshold(*m.Max, 85) && m.Kills != nil && *m.Kills == 0 {
 				s.low++
 			} else {
 				s.low = 0

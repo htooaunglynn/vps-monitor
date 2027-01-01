@@ -205,3 +205,49 @@ func TestCompanionStores(t *testing.T) {
 		t.Fatal("accepted missing table")
 	}
 }
+
+func TestLateEnrollment(t *testing.T) {
+	dir, dest, key, db := setup(t)
+	now := time.Date(2026, 12, 1, 1, 30, 0, 0, time.UTC)
+	run := func(action string, extra ...string) error {
+		return Run(t.Context(), append([]string{action, dir}, extra...), now)
+	}
+	must(t, run("backup", dest))
+	path := filepath.Join(dir, jobsFile)
+	must(t, os.WriteFile(path, nil, 0600))
+	jobs, err := open(path, "rw")
+	must(t, err)
+	exec(t, jobs, "CREATE TABLE maintenance_runs(source TEXT,scheduled_at INTEGER,report TEXT);INSERT INTO maintenance_runs VALUES('fixture',123,'known');PRAGMA user_version=1")
+	must(t, jobs.Close())
+	if run("backup", dest) == nil || run("prune") == nil {
+		t.Fatal("silently omitted new store")
+	}
+	must(t, run("enroll", key.Recipient().String()))
+	check(t, db, "SELECT verified_day IS NULL FROM settings", 1)
+	must(t, run("backup", dest))
+	f, err := os.Open(filepath.Join(dest, "monitor-"+day(now)+".tar.age"))
+	must(t, err)
+	defer f.Close()
+	r, err := age.Decrypt(f, key)
+	must(t, err)
+	tr := tar.NewReader(r)
+	_, err = tr.Next()
+	must(t, err)
+	h, err := tr.Next()
+	must(t, err)
+	if h.Name != jobsFile {
+		t.Fatal("missing jobs")
+	}
+	b, err := io.ReadAll(tr)
+	must(t, err)
+	restored := filepath.Join(t.TempDir(), jobsFile)
+	must(t, os.WriteFile(restored, b, 0600))
+	copy, err := open(restored, "ro")
+	must(t, err)
+	defer copy.Close()
+	check(t, copy, "SELECT count(*) FROM maintenance_runs WHERE report='known'", 1)
+	must(t, os.Remove(path))
+	if run("enroll", key.Recipient().String()) == nil || run("backup", dest) == nil {
+		t.Fatal("lost required store")
+	}
+}

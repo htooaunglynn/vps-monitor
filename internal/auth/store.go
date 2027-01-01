@@ -1,4 +1,4 @@
-// Package auth implements single-owner passkeys for the isolated test origin.
+// Package auth implements single-owner passkeys for a single pinned HTTPS origin.
 package auth
 
 import (
@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,13 +31,14 @@ const (
 var denied = errors.New("authorization denied")
 
 type Service struct {
-	db       *sql.DB
-	webauthn *wa.WebAuthn
-	now      func() time.Time
-	owner    owner
-	mu       sync.Mutex
-	reset    time.Time
-	attempts int
+	host, origin string
+	db           *sql.DB
+	webauthn     *wa.WebAuthn
+	now          func() time.Time
+	owner        owner
+	mu           sync.Mutex
+	reset        time.Time
+	attempts     int
 }
 
 type owner struct {
@@ -62,8 +65,30 @@ PRAGMA user_version=1;`
 
 // Open uses a dedicated authentication file in a private test directory.
 func Open(ctx context.Context, path string, now func() time.Time) (*Service, error) {
+	return openIdentity(ctx, path, rpID, Origin, now)
+}
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// OpenProduction requires a canonical HTTPS origin and a host-only RP ID.
+func OpenProduction(ctx context.Context, path, host, origin string, now func() time.Time) (*Service, error) {
+	if host == rpID || len(host) > 253 || !strings.Contains(host, ".") || origin != "https://"+host {
+		return nil, denied
+	}
+	for _, label := range strings.Split(host, ".") {
+		if !dnsLabel.MatchString(label) {
+			return nil, denied
+		}
+	}
+	if host[strings.LastIndexByte(host, '.')+1] < 'a' {
+		return nil, denied
+	}
+	return openIdentity(ctx, path, host, origin, now)
+}
+
+func openIdentity(ctx context.Context, path, host, origin string, now func() time.Time) (*Service, error) {
 	timeout := wa.TimeoutConfig{Timeout: ceremonyLife}
-	engine, err := wa.New(&wa.Config{RPID: rpID, RPDisplayName: "VPS Monitor Test", RPOrigins: []string{Origin},
+	engine, err := wa.New(&wa.Config{RPID: host, RPDisplayName: "VPS Monitor", RPOrigins: []string{origin},
 		AuthenticatorSelection: protocol.AuthenticatorSelection{ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationRequired},
 		Timeouts:               wa.TimeoutsConfig{Login: timeout, Registration: timeout}})
 	if err != nil {
@@ -75,7 +100,7 @@ func Open(ctx context.Context, path string, now func() time.Time) (*Service, err
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Service{db: db, webauthn: engine, now: now}
+	s := &Service{host: host, origin: origin, db: db, webauthn: engine, now: now}
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		var version int
 		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
@@ -89,7 +114,26 @@ func Open(ctx context.Context, path string, now func() time.Time) (*Service, err
 			if _, err := tx.ExecContext(ctx, "INSERT INTO owner VALUES(?)", random()); err != nil {
 				return err
 			}
+			if host != rpID {
+				if _, err := tx.ExecContext(ctx, "CREATE TABLE web_identity(id INTEGER PRIMARY KEY CHECK(id=1),origin TEXT NOT NULL)"); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, "INSERT INTO web_identity VALUES(1,?)", origin); err != nil {
+					return err
+				}
+			}
 		case 1:
+			var pinned string
+			if host != rpID {
+				if tx.QueryRowContext(ctx, "SELECT origin FROM web_identity WHERE id=1").Scan(&pinned) != nil || pinned != origin {
+					return denied
+				}
+			} else {
+				var count int
+				if tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE name='web_identity'").Scan(&count) != nil || count != 0 {
+					return denied
+				}
+			}
 		default:
 			return errors.New("unknown auth schema")
 		}

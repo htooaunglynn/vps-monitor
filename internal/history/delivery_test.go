@@ -137,7 +137,7 @@ func TestMigratePendingDelivery(t *testing.T) {
 	s, err := OpenSystem(ctx, path, "fixture", policy(), now)
 	must(t, err)
 	defer s.Close()
-	check(t, db, "SELECT system_version FROM settings", 2)
+	check(t, db, "SELECT system_version FROM settings", 3)
 	d, err := s.Claim(ctx, now)
 	must(t, err)
 	if d == nil || d.Text != "test" || d.Attempt != 1 {

@@ -79,7 +79,7 @@ func dailyText(ctx context.Context, tx *sql.Tx, server, environment string, end 
 	// Include carried incidents and exclude changes at or after the cutoff.
 	var open string
 	err = tx.QueryRowContext(ctx, `SELECT coalesce(group_concat(label, ', '),'none') FROM (
- SELECT (CASE rule WHEN 'disk' THEN 'Disk /' WHEN 'backup' THEN 'Backup' ELSE 'Incident' END) || ' ' ||
+ SELECT (CASE rule WHEN 'disk' THEN 'Disk /' WHEN 'backup' THEN 'Backup' ELSE subject || ' ' || rule END) || ' ' ||
  (CASE WHEN peak_severity='critical' AND (critical_at IS NULL OR critical_at<?) THEN 'critical' ELSE 'warning' END) AS label
  FROM alerts WHERE (server_id=? OR rule='backup') AND opened_at<? AND (resolved_at IS NULL OR resolved_at>=?)
  ORDER BY id LIMIT 20)`, end.Unix(), server, end.Unix(), end.Unix()).Scan(&open)

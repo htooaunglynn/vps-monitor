@@ -24,6 +24,15 @@ type receiver struct {
 	limit int64
 	now   func() time.Time
 	log   *slog.Logger
+	users *Selection
+	iface string
+}
+
+func (h receiver) source() string {
+	if h.users != nil {
+		return "users"
+	}
+	return "system"
 }
 
 func (h receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,12 +45,12 @@ func (h receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if code >= 500 {
 		level = slog.LevelError
 	}
-	h.log.Log(r.Context(), level, "system ingestion", "source", "system", "event", "ingest", "duration", time.Since(start), "code", code)
+	h.log.Log(r.Context(), level, "local ingestion", "source", h.source(), "event", "ingest", "duration", time.Since(start), "code", code)
 	w.WriteHeader(code)
 }
 
 func (h receiver) receive(w http.ResponseWriter, r *http.Request) int {
-	if r.Method != "POST" || r.URL.EscapedPath() != "/api/v1/ingest/system" || r.URL.RawQuery != "" || r.URL.ForceQuery {
+	if r.Method != "POST" || r.URL.EscapedPath() != "/api/v1/ingest/"+h.source() || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		return 404
 	}
 	auth := r.Header.Values("Authorization")
@@ -60,13 +69,22 @@ func (h receiver) receive(w http.ResponseWriter, r *http.Request) int {
 		}
 		return 400
 	}
-	m, err := decode(data)
-	if err != nil {
-		return 400
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	err = h.store.Accept(ctx, m, h.now().UTC())
+	if h.users != nil {
+		a, server, e := decodeAgent(data, *h.users)
+		err = e
+		if err == nil {
+			err = h.store.AcceptAgent(ctx, server, a, h.now().UTC())
+		}
+	} else {
+		m, e := decode(data)
+		if e != nil {
+			return 400
+		}
+		now := h.now().UTC()
+		err = h.store.AcceptWithTrends(ctx, m, now, trends(h.iface, m.Observed, now))
+	}
 	switch {
 	case err == nil:
 		return 204

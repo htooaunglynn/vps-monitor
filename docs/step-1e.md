@@ -42,7 +42,7 @@ sha256sum "$archive"
 tar -tvzf "$archive"
 ```
 
-[Verification options](https://cli.github.com/manual/gh_attestation_verify) bind the archive to the repository, workflow and reviewed source. Stop if unavailable or unsuccessful. A matching checksum alone is insufficient. Expect only the directory and fifteen regular files below, without links, nested paths or extra entries. Retain the verified archive, SHA, digest, run ID and provenance in private release records outside temporary storage.
+[Verification options](https://cli.github.com/manual/gh_attestation_verify) bind the archive to the repository, workflow and reviewed source. Stop if unavailable or unsuccessful. A matching checksum alone is insufficient. Expect only the directory and twenty-five regular files below, without links, nested paths or extra entries. Retain the verified archive, SHA, digest, run ID and provenance in private release records outside temporary storage.
 
 ```bash
 mkdir release
@@ -53,7 +53,8 @@ units=(vps-monitor.service vps-monitor-{collect,report}.{service,timer})
 timers=(vps-monitor-collect.timer vps-monitor-report.timer)
 jobs=(vps-monitor-collect.service vps-monitor-report.service)
 # Review later phase templates separately. Do not install them with phase 1E.
-later=(vps-monitor-{backup,prune,heartbeat@}.{service,timer})
+later=(vps-monitor-{backup,prune,heartbeat@,agent,reconcile}.{service,timer}
+       vps-monitor-{dashboard,users}.service agent-metrics.sh send.sh memory.jq agent.example.json)
 for f in REVISION vps-monitor metrics.sh config.example.toml "${units[@]}" "${later[@]}"; do
   test -f "$f"
   test ! -L "$f"

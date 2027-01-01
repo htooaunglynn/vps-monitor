@@ -9,14 +9,14 @@ import (
 	"time"
 )
 
-var usage = errors.New("usage: db init DIR AGE_PUBLIC_RECIPIENT | db backup DIR DEST | db verify DIR | db prune DIR")
+var usage = errors.New("usage: db init DIR AGE_PUBLIC_RECIPIENT | db enroll DIR AGE_PUBLIC_RECIPIENT | db backup DIR DEST | db verify DIR | db prune DIR")
 
 func Run(ctx context.Context, args []string, now time.Time) error {
 	if len(args) < 2 {
 		return usage
 	}
 	switch args[0] {
-	case "init", "backup":
+	case "init", "enroll", "backup":
 		if len(args) != 3 {
 			return usage
 		}
@@ -54,6 +54,16 @@ func Run(ctx context.Context, args []string, now time.Time) error {
 	}
 	defer db.Close()
 	c, err := configuration(ctx, db)
+	if err == nil && args[0] == "enroll" {
+		return enroll(ctx, dir, db, c, args[2])
+	}
+	if err == nil {
+		var actual config
+		actual, err = inventory(dir, c.key)
+		if actual != c {
+			err = invalid
+		}
+	}
 	if args[0] == "backup" {
 		if err == nil {
 			err = backup(ctx, dir, args[2], c, now)

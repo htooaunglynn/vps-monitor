@@ -1,0 +1,10 @@
+[Unit]
+Description=Sample user workloads every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:15 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

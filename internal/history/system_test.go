@@ -167,3 +167,32 @@ func TestSystemTimeBoundaries(t *testing.T) {
 	must(t, reopened.Cleanup(ctx, end.AddDate(0, 0, 31)))
 	check(t, db, "SELECT count(*) FROM metric_snapshots", 3)
 }
+
+func TestLoadStreakRestartAndGap(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 1, 1, 1, 30, 0, 0, time.UTC)
+	s, db, path := queueStore(t, now)
+	save := func(cpu float64) {
+		m := reading(now, 60)
+		m.CPU = cpu
+		must(t, s.Accept(ctx, m, now))
+		now = now.Add(interval)
+	}
+	save(91)
+	save(92)
+	now = now.Add(interval)
+	save(93)
+	save(94)
+	check(t, db, "SELECT count(*) FROM alerts", 0)
+	must(t, s.Close())
+	s, err := OpenSystem(ctx, path, "fixture", policy(), now)
+	must(t, err)
+	defer s.Close()
+	save(95)
+	save(98)
+	save(85)
+	check(t, db, "SELECT count(*) FROM alerts WHERE resolved_at IS NULL", 1)
+	save(80)
+	check(t, db, "SELECT count(*) FROM alerts WHERE resolved_at IS NULL", 0)
+	check(t, db, "SELECT count(*) FROM notification_logs", 2)
+}
