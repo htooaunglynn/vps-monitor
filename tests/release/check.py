@@ -33,6 +33,7 @@ def check_archive(stage, archive, revision):
     with tarfile.open(archive, "r:gz") as bundle:
         seen = set()
         for member in bundle:
+            require(member.uid == 0 and member.gid == 0, "unexpected release ownership")
             if member.name == "." and member.isdir() and "." not in seen:
                 seen.add(".")
                 continue

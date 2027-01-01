@@ -35,6 +35,15 @@ agent_manager() {
     systemctl --user --machine=agent@.host "$@"
 }
 
+# Some systemd versions report an unmatched unit pattern as a failure.
+# Filter locally so an empty result differs from an unavailable manager.
+require_no_units() {
+    local found
+    found=$("$1" list-unit-files --no-legend --no-pager | awk '$1 ~ /^vps-monitor/ {print $1}') ||
+        die "Cannot list unit files using $1."
+    [[ -z $found ]] || die "Existing vps-monitor units detected by $1."
+}
+
 preflight() {
     [[ $EUID == 0 && -t 0 && $(uname -sm) == 'Linux x86_64' && -f /etc/arch-release && -d /run/systemd/system ]] ||
         die 'Use the verified release command on an x86-64 Arch Linux host running systemd, from an administrator terminal.'
@@ -63,9 +72,7 @@ preflight() {
     getent passwd "$name" >/dev/null && die 'Service identity already exists.'
     getent group "$name" >/dev/null && die 'Service group already exists.'
     [[ $(timedatectl show -p NTPSynchronized --value) == yes ]] || die 'Synchronize the host clock first.'
-    local found
-    found=$(systemctl list-unit-files --no-legend 'vps-monitor*')
-    [[ -z $found ]] || die 'Existing units detected.'
+    require_no_units systemctl
     df -h /
     free -h
 }
@@ -103,9 +110,7 @@ configure() {
     if yes_to 'Enable agent memory and rootless docker.service readings, add agent to a new socket group and start its user timer?'; then
         [[ $(id -u agent) != 0 && -S /run/user/$(id -u agent)/bus ]] || die 'An active agent user manager is required.'
         getent group vps-monitor-users >/dev/null && die 'Socket group already exists.'
-        local existing
-        existing=$(agent_manager list-unit-files --no-legend 'vps-monitor*') || die 'Cannot contact the agent manager.'
-        [[ -z $existing ]] || die 'Existing agent units detected.'
+        require_no_units agent_manager
         services+=(vps-monitor-users.service)
         agent=true
     fi
@@ -240,6 +245,8 @@ activate() {
 }
 
 main() {
+    trap 'printf "Installer failed at line %s (exit %s).\n" "$LINENO" "$?" >&2' ERR
+    set -E
     preflight
     configure
     if ! command -v jq >/dev/null; then

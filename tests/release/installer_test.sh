@@ -24,6 +24,22 @@ as_monitor() {
 ss() { :; }
 curl() { printf '401'; }
 
+# systemd 263 exits 1 on an unmatched pattern. Empty inventory is normal,
+# while a failed manager query must never be treated as an empty inventory.
+mock_inventory() {
+    [[ $* == "list-unit-files --no-legend --no-pager" ]] || return 1
+    printf '%s\n' "$inventory"
+    return "$manager_status"
+}
+manager_status=0
+inventory='unrelated.service enabled enabled'
+require_no_units mock_inventory
+inventory='vps-monitor-collect.timer disabled enabled'
+if (require_no_units mock_inventory); then exit 1; fi
+inventory=
+manager_status=1
+if (require_no_units mock_inventory); then exit 1; fi
+
 # Exercise the default prompts, including the final opt-in.
 printf '\n\n\nn\nn\nn\nn\nn\ny\n' > answers
 configure < answers

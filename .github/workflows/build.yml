@@ -56,8 +56,8 @@ jobs:
           python3 -c 'import tomllib; tomllib.load(open("deploy/config.example.toml", "rb"))'
           umask 022
           stage=$(mktemp -d)
-          go build -trimpath -buildvcs=true -ldflags="-X main.version=v1.0.0-rc.1" -o "$stage/vps-monitor" ./cmd/vps-monitor
-          test "$("$stage/vps-monitor" --version)" = "VPS Monitor v1.0.0-rc.1"
+          go build -trimpath -buildvcs=true -ldflags="-X main.version=v1.0.0-rc.2" -o "$stage/vps-monitor" ./cmd/vps-monitor
+          test "$("$stage/vps-monitor" --version)" = "VPS Monitor v1.0.0-rc.2"
           metadata=$(go version -m "$stage/vps-monitor")
           for field in GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "vcs.revision=$GITHUB_SHA" vcs.modified=false; do
             grep -Fqx $'\tbuild\t'"$field" <<< "$metadata"
@@ -78,7 +78,7 @@ jobs:
           sed -i "s|^ExecStart=/usr/local/lib/vps-monitor/vps-monitor |ExecStart=$stage/vps-monitor |" "$units"/*.service
           sed -i "s|^ExecStart=/usr/local/lib/vps-monitor/user/send.sh|ExecStart=$stage/send.sh|" "$units/vps-monitor-agent.service"
           systemd-analyze verify --man=no "$units"/*.{service,timer}
-          tar -C "$stage" -czf vps-monitor-linux-amd64.tar.gz .
+          tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf vps-monitor-linux-amd64.tar.gz .
           python3 tests/release/check.py "$stage" vps-monitor-linux-amd64.tar.gz "$GITHUB_SHA"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
