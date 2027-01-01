@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 from tempfile import TemporaryDirectory
 
 from generate_get import ARCHIVE, version_key
@@ -32,9 +33,15 @@ def assets(tag, revision, release_id):
 
 
 def reviewed_pair(tag, revision, root, existing):
-    runs = api(f"actions/workflows/build.yml/runs?branch=main&event=workflow_dispatch"
-               f"&status=success&head_sha={revision}&per_page=100")
-    for run in runs["workflow_runs"]:
+    # Completed builds can take a moment to appear in the filtered runs API.
+    for delay in (0, 5, 15, 30, 60):
+        if delay:
+            time.sleep(delay)
+        runs = api(f"actions/workflows/build.yml/runs?branch=main&event=workflow_dispatch"
+                   f"&status=success&head_sha={revision}&per_page=100")["workflow_runs"]
+        if runs:
+            break
+    for run in runs:
         if run["head_sha"] != revision or run["conclusion"] != "success":
             continue
         folder = root / str(int(run["id"]))

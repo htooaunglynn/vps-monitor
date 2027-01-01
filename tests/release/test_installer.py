@@ -63,6 +63,14 @@ class InstallerTest(unittest.TestCase):
         self.attach()
         self.assertEqual(self.calls.count(("release", "upload")), 3)
 
+    def test_delayed_build_index(self):
+        runs = [{"workflow_runs": []}, self.api(f"head_sha={self.revision}")]
+        with patch.object(release, "api", side_effect=runs), patch.object(release, "gh", self.gh), \
+                patch.object(release.time, "sleep") as sleep:
+            pair = release.reviewed_pair(self.tag, self.revision, self.stage, {})
+        sleep.assert_called_once_with(5)
+        self.assertIn("get.sh", pair)
+
     def test_conflict(self):
         self.assets.append({"name": gen.ARCHIVE, "digest": "wrong", "state": "uploaded"})
         with self.assertRaises(ValueError):
