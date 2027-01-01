@@ -77,6 +77,11 @@ def smoke(stage, root):
                               stdout=subprocess.PIPE).stdout
 
     opts = ["--config", config]
+    preview = json.loads(run("setup", "inspect", *opts))
+    require(preview["host"] == "" and preview["server"] == "fixture" and not preview["slack"],
+            "unexpected setup inventory")
+    require(run("setup", "template").startswith(b"https://dash.cloudflare.com/"),
+            "missing Cloudflare token template")
     run("doctor", *opts)
     require(not db.exists() and not sock.exists(), "doctor created service state")
     (root / "stat").write_text("cpu 100 10 40 500 20 5 10 1 30 1\n")

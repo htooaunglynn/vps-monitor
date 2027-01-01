@@ -8,13 +8,25 @@ A personal monitor for one Arch Linux development VPS. Its purpose is to help th
 
 ## One-command installation
 
-For a fresh Arch Linux x86-64 VPS with systemd, open the [v1.0.0-rc.2 prerelease](https://github.com/htooaunglynn/vps-monitor/releases/tag/v1.0.0-rc.2) and copy the checksum-pinned command into a trusted administrator terminal. Review [install.sh](deploy/install.sh) first. The command downloads the archive, checks the published digest before extraction and runs the installer from root-owned temporary storage. Use the [provenance checks](docs/step-1e.md#1-check-the-host-and-source-without-sudo) to independently verify the Actions build. No Go or Node installation is required on the VPS.
+**The setup wizard is in this checkout.** The [older v1.0.0-rc.2 prerelease](https://github.com/htooaunglynn/vps-monitor/releases/tag/v1.0.0-rc.2) predates it. Use a verified release containing the wizard on Arch Linux x86-64 with systemd and an active Cloudflare DNS zone. Review [install.sh](deploy/install.sh) and [verify the artifact](docs/step-1e.md#1-check-the-host-and-source-without-sudo). Run only the release installer from private administrator staging. Never run checkout scripts as root.
 
-The interactive installer requires Bash, sudo, curl, GNU coreutils, tar, gzip, OpenSSL, awk, procps-ng, util-linux, shadow and synchronized time. It can install missing jq with permission. It creates the non-login account, token, private storage, executable, collector and systemd units, runs the offline preflight and verifies a first sample. Accept the defaults and confirm installation for host monitoring and the daily report timer. Slack delivery stays disabled until selected. Check the version with `vps-monitor --version`.
+On a fresh VPS, use the release’s checksum-pinned install command in a private terminal. The installer launches setup. It requires Bash, curl, coreutils, tar, gzip, OpenSSL, awk, procps-ng, util-linux, shadow, iproute2 and synchronized time. It asks before installing missing jq or cloudflared. No Go or Node installation is required on the VPS.
 
-Optional prompts configure the loopback dashboard, separate Slack webhooks, protected report reconciliation, agent monitoring, encrypted backups and independent HTTPS check-ins. Enter secrets only at the hidden prompts. Review the [prerequisites](docs/optional-services.md) before selecting these options. The installer does not publish DNS, configure a tunnel, enroll passkeys, create upstream reports, mount storage or provide external accounts. The agent option monitors memory and docker.service with no containers selected. Verify group membership and the next user slot after login. Backup requires a separate mount at /mnt/offsite and a new vps-monitor subdirectory. A first backup must succeed before scheduling pruning.
+1. Enter the permanent dashboard hostname, such as `monitor.example.org`. Confirm it before passkey storage is initialized. The installer starts local collection and the loopback dashboard with default alerts.
+2. Open the printed [Cloudflare token template](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/). Select the account and limit zone access to the intended domain. Check the five permissions in the [setup runbook](docs/setup.md). Paste the temporary token at the hidden prompt. Revoke it after setup, including on failure.
+3. Open the invitation page, enter the five-minute code and register your passkey. Paste the full ID shown by your browser into the trusted terminal to approve that key. Sign in separately.
 
-Existing installations are refused. Use the [upgrade and rollback procedure](docs/step-1e.md#2-existing-installation-only). On activation failure, the installer attempts to stop new units and retains files and data for diagnosis. Review any partial installation before retrying. No check in the installer establishes the [live release criteria](docs/release-readiness.md).
+On a compatible installation with this wizard, use these commands from a trusted administrator terminal.
+
+| Command | Purpose |
+|---|---|
+| `sudo vps-monitor setup --preview` | Inspect local installation and service status without publishing |
+| `sudo vps-monitor setup` | Complete missing steps or resume after interruption |
+| `sudo vps-monitor settings` | Enable Slack, agent monitoring, protected summaries or encrypted backups separately |
+| `sudo vps-monitor status` | Show local unit status, publication history and monitoring status |
+| `sudo vps-monitor doctor` | Check local configuration and show missing services |
+
+For older installations, run the verified release installer to check compatibility and resume without replacing the running binary. Follow the [upgrade procedure](docs/step-1e.md#2-existing-installation-only) to install newer commands permanently. The release installer also accepts `--preview` or, on fresh hosts, `--advanced` for the original optional prompts and local-only installation. Review [setup and rollback](docs/setup.md) before publishing. A successful wizard run alone does not establish the [live release criteria](docs/release-readiness.md).
 
 ## Manual setup
 
@@ -387,4 +399,4 @@ Use development fixtures and mock notification endpoints by default. Keep secret
 | Memory numbers differ | Compare total and available bytes at similar times, avoiding rounded units |
 | A planned directory is absent after checkout | Git tracks files. Create the directory when its first file is needed |
 
-**Next engineering task.** Connect the authenticated dashboard to operational SQLite readers and configure a production passkey origin before publication. Keep the fixture server isolated.
+**Next verification step.** Rehearse the [setup and rollback procedure](docs/setup.md) on disposable Arch hosts and an authorized test zone. Keep the fixture server isolated.

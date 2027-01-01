@@ -23,9 +23,13 @@ import (
 	dashboard "vps-monitor/web"
 )
 
-var usage = errors.New("usage: vps-monitor serve|status|report|doctor|users|dashboard|reconcile --config PATH OR vps-monitor collect --config PATH --collector PATH OR vps-monitor slack status|retry-failed EVENT_KEY --config PATH OR vps-monitor heartbeat HISTORY_DIR SERVER_ID CHANNEL_DIR OR vps-monitor db ACTION ... OR vps-monitor import-jobs OR vps-monitor auth-test PRIVATE_DIR serve|serve-fixtures|invite|pending|list|approve|reject|revoke|logout-all|recover [ID]")
+var usage = errors.New("usage: vps-monitor setup [--preview]|settings|status|doctor OR vps-monitor serve|status|report|doctor|users|dashboard|reconcile --config PATH OR vps-monitor collect --config PATH --collector PATH OR vps-monitor slack status|retry-failed EVENT_KEY --config PATH OR vps-monitor heartbeat HISTORY_DIR SERVER_ID CHANNEL_DIR OR vps-monitor db ACTION ... OR vps-monitor import-jobs OR vps-monitor auth-test PRIVATE_DIR serve|serve-fixtures|invite|pending|list|approve|reject|revoke|logout-all|recover [ID]")
 
 func Run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && (args[0] == "setup" || args[0] == "settings" || len(args) == 1 && (args[0] == "status" || args[0] == "doctor")) {
+		return setupCommand(ctx, args, out)
+	}
+
 	if len(args) > 0 && (args[0] == "slack" || args[0] == "report") {
 		return deliveryCommand(ctx, args, out, time.Now().UTC())
 	}

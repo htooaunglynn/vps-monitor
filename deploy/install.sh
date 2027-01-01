@@ -1,5 +1,6 @@
 #!/usr/bin/bash
-# First install from a checksum-verified release in private administrator staging.
+# Bootstrap from verified administrator staging or resume from the installed copy.
+set +x
 set -euo pipefail
 export PATH=/usr/bin:/bin LC_ALL=C SYSTEMD_PAGER=cat
 umask 077
@@ -49,7 +50,7 @@ preflight() {
         die 'Use the verified release command on an x86-64 Arch Linux host running systemd, from an administrator terminal.'
     [[ $(pwd -P) == /var/tmp/vps-monitor.???????? && $(stat -c '%u:%a' .) == 0:700 ]] ||
         die 'Expected a private root-owned release staging directory.'
-    for path in "${system_units[@]}" vps-monitor-agent.{service,timer} vps-monitor metrics.sh agent-metrics.sh send.sh memory.jq config.example.toml REVISION; do
+    for path in install.sh "${system_units[@]}" vps-monitor-agent.{service,timer} vps-monitor metrics.sh agent-metrics.sh send.sh memory.jq config.example.toml REVISION; do
         [[ -f $path && ! -L $path && $(stat -c %u "$path") == 0 ]] || die 'Incomplete release.'
     done
     for tool in bash awk df sleep openssl systemctl systemd-analyze runuser useradd nologin flock install curl getent find free; do
@@ -63,6 +64,18 @@ preflight() {
     done
     exec 9>/run/vps-monitor-install.lock
     flock -n 9 || die 'Another install is running.'
+    if [[ -e $lib/REVISION ]]; then
+        runner="$PWD/vps-monitor"
+        inventory
+        summary
+        if [[ $mode == --preview ]]; then exit 0; fi
+        [[ $mode == setup && -t 1 ]] || die 'Use setup for an existing installation.'
+        cmp -s vps-monitor-dashboard.service "$units/vps-monitor-dashboard.service" || die 'Incompatible dashboard unit. Review the upgrade runbook.'
+        yes_to 'Resume this installation without replacing the installed binary?' || die 'Cancelled.'
+        resume_local
+        publish_dashboard
+        exit 0
+    fi
     for path in "$lib" "$etc" "$state" "$agentetc" "$heart" /usr/local/bin/vps-monitor /run/vps-monitor{,-dashboard,-users}; do
         absent "$path"
     done
@@ -75,6 +88,48 @@ preflight() {
     require_no_units systemctl
     df -h /
     free -h
+}
+
+write_agent() {
+    groupadd --system vps-monitor-users
+    usermod -aG vps-monitor-users agent
+    install -d -m 0750 -g vps-monitor-users "$agentetc"
+    openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > agent.token
+    install -o agent -m 0400 agent.token "$agentetc/"
+    install -g "$name" -m 0640 agent.token "$etc/users.token"
+    printf '{"server_id":"%s","services":{"engine":"docker.service"},"containers":{}}\n' "$server" > agent.json
+    install -g vps-monitor-users -m 0640 agent.json "$agentetc/"
+}
+
+write_slack() {
+    printf '%s\n' "$daily" > daily.webhook
+    printf '%s\n' "$incident" > incident.webhook
+    install -g "$name" -m 0640 daily.webhook incident.webhook "$etc/"
+}
+
+ask_slack() {
+    secret daily 'Daily webhook URL'
+    secret incident 'Incident webhook URL'
+    local pattern='^https://hooks[.]slack[.]com/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$'
+    [[ $daily =~ $pattern && $incident =~ $pattern && $daily != "$incident" ]] || die 'Expected two distinct Slack webhook URLs.'
+    slack=true
+}
+
+ask_agent() {
+    [[ $(id -u agent) != 0 && -S /run/user/$(id -u agent)/bus ]] || die 'An active agent user manager is required.'
+    getent group vps-monitor-users >/dev/null && die 'Socket group already exists.'
+    require_no_units agent_manager
+    services+=(vps-monitor-users.service)
+    agent=true
+}
+
+ask_backup() {
+    [[ ! -L /mnt/offsite && $(stat -c %u /mnt/offsite) == 0 && -z $(find /mnt/offsite -maxdepth 0 -perm /022 -print) ]] || die 'Use a root-controlled mount.'
+    mountpoint -q /mnt/offsite || die 'Independent storage must already be mounted.'
+    absent "$dest"
+    read -r -p 'Public age recipient (age1...) ' recipient
+    [[ $recipient =~ ^age1[a-z0-9]{58}$ ]] || die 'Expected an age public recipient.'
+    timers+=(vps-monitor-backup.timer vps-monitor-prune.timer)
 }
 
 configure() {
@@ -96,11 +151,7 @@ configure() {
     fi
     slack=false
     if yes_to 'Enable real Slack incident and daily messages?'; then
-        secret daily 'Daily webhook URL'
-        secret incident 'Incident webhook URL'
-        local pattern='^https://hooks[.]slack[.]com/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$'
-        [[ $daily =~ $pattern && $incident =~ $pattern && $daily != "$incident" ]] || die 'Expected two distinct Slack webhook URLs.'
-        slack=true
+        ask_slack
     fi
     if yes_to 'Reconcile existing protected summaries every five minutes?'; then
         [[ -d /var/lib/vps-monitor-reports ]] || die 'Prepare the protected report directory first.'
@@ -108,20 +159,11 @@ configure() {
     fi
     agent=false
     if yes_to 'Enable agent memory and rootless docker.service readings, add agent to a new socket group and start its user timer?'; then
-        [[ $(id -u agent) != 0 && -S /run/user/$(id -u agent)/bus ]] || die 'An active agent user manager is required.'
-        getent group vps-monitor-users >/dev/null && die 'Socket group already exists.'
-        require_no_units agent_manager
-        services+=(vps-monitor-users.service)
-        agent=true
+        ask_agent
     fi
     recipient=
     if yes_to 'Enable encrypted daily backups on an existing /mnt/offsite mount and verified pruning?'; then
-        [[ ! -L /mnt/offsite && $(stat -c %u /mnt/offsite) == 0 && -z $(find /mnt/offsite -maxdepth 0 -perm /022 -print) ]] || die 'Use a root-controlled mount.'
-        mountpoint -q /mnt/offsite || die 'Independent storage must already be mounted.'
-        absent "$dest"
-        read -r -p 'Public age recipient (age1...) ' recipient
-        [[ $recipient =~ ^age1[a-z0-9]{58}$ ]] || die 'Expected an age public recipient.'
-        timers+=(vps-monitor-backup.timer vps-monitor-prune.timer)
+        ask_backup
     fi
     heartbeat=
     if yes_to 'Send real check-ins to an independent HTTPS receiver?'; then
@@ -152,7 +194,7 @@ write_files() {
         [[ -d $dir ]] || install -d -m 0755 "$dir"
     done
     install -d -m 0755 "$lib" "$lib/collectors" "$lib/user"
-    install -m 0755 vps-monitor "$lib/"
+    install -m 0755 vps-monitor install.sh "$lib/"
     install -m 0644 REVISION "$lib/"
     ln -s "$lib/vps-monitor" /usr/local/bin/vps-monitor
     install -m 0755 metrics.sh "$lib/collectors/"
@@ -168,19 +210,10 @@ write_files() {
     openssl rand -hex 32 > system.token
     install -g "$name" -m 0640 config.toml system.token "$etc/"
     if [[ $slack == true ]]; then
-        printf '%s\n' "$daily" > daily.webhook
-        printf '%s\n' "$incident" > incident.webhook
-        install -g "$name" -m 0640 daily.webhook incident.webhook "$etc/"
+        write_slack
     fi
     if [[ $agent == true ]]; then
-        groupadd --system vps-monitor-users
-        usermod -aG vps-monitor-users agent
-        install -d -m 0750 -g vps-monitor-users "$agentetc"
-        openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > agent.token
-        install -o agent -m 0400 agent.token "$agentetc/"
-        install -g "$name" -m 0640 agent.token "$etc/users.token"
-        printf '{"server_id":"%s","services":{"engine":"docker.service"},"containers":{}}\n' "$server" > agent.json
-        install -g vps-monitor-users -m 0640 agent.json "$agentetc/"
+        write_agent
     fi
     if [[ -n $heartbeat ]]; then
         install -d -m 0750 -g "$name" "$heart"
@@ -241,19 +274,271 @@ activate() {
     printf 'Installed. First host sample verified. Config: %s/config.toml\n' "$etc"
     printf 'Status: sudo -u vps-monitor %s/vps-monitor status --config %s/config.toml\n' "$lib" "$etc"
     if [[ $agent == true ]]; then printf 'Verify the next agent slot after group membership refresh.\n'; fi
-    if [[ -n $host ]]; then printf 'Dashboard on 127.0.0.1:8080. Configure HTTPS and local passkey approval separately.\n'; fi
+    if [[ -n $host && ${mode:-} != setup ]]; then printf 'Dashboard on 127.0.0.1:8080. Configure HTTPS and local passkey approval separately.\n'; fi
+}
+
+# Default setup only asks for the dashboard identity. The explicit advanced
+# install keeps the original headless and optional integration workflow.
+minimal_config() {
+    server=arch-dev iface= slack=false agent=false recipient= heartbeat=
+    ask_host
+    services+=(vps-monitor-dashboard.service)
+    printf 'Install local monitoring and publish https://%s through a dedicated Cloudflare tunnel.\n' "$host"
+    yes_to 'Continue with this permanent passkey hostname?' || die 'Cancelled.'
+}
+
+ask_host() {
+    read -r -p 'Dashboard hostname (e.g. monitor.example.org): ' host || die 'Input closed.'
+    [[ $host != monitor.test && ${#host} -le 253 && $host =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die 'Enter a hostname without https:// or a path.'
+    local busy
+    busy=$(ss -H -ltn 'sport = :8080') || die 'Cannot inspect port 8080. Check iproute2.'
+    [[ -z $busy ]] || die 'Port 8080 already in use.'
+}
+
+trusted_path() {
+    local mode
+    mode=$(stat -c %a "$1") || die "Missing required path: $1"
+    [[ ! -L $1 && $(stat -c %u "$1") == 0 ]] && (( (8#$mode & 022) == 0 )) ||
+        die "Expected an administrator-owned path: $1"
+}
+
+inventory() {
+    local p
+    for p in /usr/local /usr/local/lib "$units" "$lib" "$lib/vps-monitor" "$lib/REVISION" "$etc" "$etc/config.toml" "$etc/system.token" "$units/vps-monitor.service" "$units/vps-monitor-dashboard.service"; do
+        trusted_path "$p"
+    done
+    [[ $(<"$lib/REVISION") =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ && -d $state && ! -L $state && $(stat -c '%U:%a' "$state") == "$name:700" ]] ||
+        die 'Unknown or partial install. Check the release and data directory before continuing.'
+    info=$("$runner" setup inspect --config "$etc/config.toml") || die 'Incompatible configuration.'
+    server=$(jq -er '.server' <<< "$info")
+    host=$(jq -r '.host' <<< "$info")
+    [[ $(jq -r '.database' <<< "$info") == "$state/monitor.sqlite" ]] || die 'Nonstandard storage. Review the upgrade runbook.'
+    if [[ -e $etc/setup || -L $etc/setup ]]; then
+        trusted_path "$etc/setup"
+        [[ -d $etc/setup && $(stat -c %a "$etc/setup") == 700 ]] || die 'Unsafe setup directory.'
+    fi
+    absent "$state/auth-test.db"
+    as_monitor doctor --config "$etc/config.toml"
+}
+
+summary() {
+    local unit
+    printf 'Dashboard: %s\n' "${host:-not configured}"
+    for unit in vps-monitor.service vps-monitor-collect.timer vps-monitor-report.timer vps-monitor-dashboard.service vps-monitor-tunnel.service; do
+        if systemctl is-active --quiet "$unit"; then printf '%s active\n' "$unit"
+        else printf '%s inactive or missing\n' "$unit"; fi
+    done
+    if [[ ! -x /usr/bin/cloudflared ]]; then echo 'Missing cloudflared. Setup can install it from Arch.'; fi
+    if [[ -f $etc/setup/state.json ]] && jq -e --arg h "$host" '.Host==$h and .Verified==true' "$etc/setup/state.json" >/dev/null; then
+        echo 'Last publication verified. Current public access requires a separate check.'
+    else
+        echo 'Public access unverified. Run vps-monitor setup to continue.'
+    fi
+}
+
+# Keep a private rollback copy. Validate as the service identity before rename.
+commit_config() {
+    local candidate=$1
+    as_monitor doctor --config "$candidate"
+    local backup
+    backup=$(mktemp "$etc/config.previous.XXXXXXXX")
+    cp -- "$etc/config.toml" "$backup"
+    printf 'Configuration rollback copy: %s\n' "$backup"
+    mv -T "$candidate" "$etc/config.toml"
+}
+
+candidate_config() {
+    candidate=$(mktemp "$etc/config.new.XXXXXXXX")
+    install -g "$name" -m 0640 "$etc/config.toml" "$candidate"
+}
+
+resume_local() {
+    if [[ -z $host ]]; then
+        absent "$state/auth.sqlite"
+        ask_host
+        yes_to "Add the dashboard at https://$host and pin this passkey hostname?" || die 'Cancelled.'
+        candidate_config
+        printf '\n[web]\norigin = "https://%s"\nrp_id = "%s"\n' "$host" "$host" >> "$candidate"
+        commit_config "$candidate"
+    fi
+    systemd-analyze verify --man=no "$units/vps-monitor-dashboard.service"
+    systemctl daemon-reload
+    systemctl enable --now vps-monitor.service vps-monitor-collect.timer vps-monitor-report.timer vps-monitor-dashboard.service
+    as_monitor status --config "$etc/config.toml" | jq -e '.system_freshness=="fresh"' >/dev/null ||
+        die 'Waiting for a fresh collection. Check the collector timer and rerun setup.'
+}
+
+# Adding auth.sqlite or maintenance.sqlite changes the encrypted backup inventory.
+check_backup_inventory() {
+    local key
+    if systemctl is-enabled --quiet vps-monitor-backup.timer || systemctl is-active --quiet vps-monitor-backup.timer; then
+        if ! as_monitor db verify "$state"; then
+            echo 'Check the existing backup inventory before continuing. A new store needs enrollment.'
+            yes_to 'Enroll the new stores using the existing public recipient?' || die 'Check backup enrollment before continuing.'
+            read -r -p 'Existing public age recipient: ' key
+            [[ $key =~ ^age1[a-z0-9]{58}$ ]] || die 'Invalid public recipient.'
+            as_monitor db enroll "$state" "$key"
+            as_monitor db verify "$state"
+            echo 'Confirm the next verified backup before pruning.'
+        fi
+    fi
+}
+
+publish_dashboard() {
+    local code token listener route dir
+    code=$(curl -q --silent --noproxy '*' --max-time 3 --retry 4 --retry-connrefused -H "Host: $host" -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/overview)
+    [[ $code == 401 ]] || die 'Expected a private dashboard on loopback.'
+    listener=$(ss -H -ltn 'sport = :8080' | awk '{print $4}')
+    [[ $listener == 127.0.0.1:8080 ]] || die 'Expected only the dashboard loopback listener on port 8080.'
+    code=$(curl -q --silent --noproxy '*' --max-time 3 -H 'Host: invalid.invalid' -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/overview)
+    [[ $code == 403 ]] || die 'Dashboard accepted a mismatched hostname.'
+    for route in ingest/system control/auth/approve auth/invite; do
+        code=$(curl -q --silent --noproxy '*' --max-time 3 -X POST -H "Host: $host" -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/api/v1/$route")
+        [[ $code == 404 ]] || die 'Unexpected local administration or ingestion route.'
+    done
+    check_backup_inventory
+    if [[ ! -x /usr/bin/cloudflared ]]; then
+        yes_to 'Install the missing Arch cloudflared package?' || die 'Install cloudflared and rerun setup.'
+        pacman -S --needed cloudflared
+    fi
+    trusted_path /usr/bin/cloudflared
+    pacman -Qk cloudflared >/dev/null || die 'Check the Arch cloudflared package.'
+    for dir in /etc/systemd/system /run/systemd/system /usr/lib/systemd/system; do
+        absent "$dir/vps-monitor-tunnel.service.d"
+    done
+    if [[ ! -d $etc/setup ]]; then
+        absent "$etc/setup"
+        install -d -m 0700 "$etc/setup"
+    fi
+    trusted_path "$etc/setup"
+    [[ $(stat -c %a "$etc/setup") == 700 ]] || die 'Unsafe setup directory.'
+    if [[ -f $etc/setup/state.json ]] &&
+        jq -e --arg h "$host" '.Host==$h and .Verified==true' "$etc/setup/state.json" >/dev/null &&
+        systemctl is-active --quiet vps-monitor-tunnel.service &&
+        "$runner" setup verify; then
+        echo 'Dashboard still reachable. Continuing without a new Cloudflare token.'
+        "$runner" setup enroll
+        return
+    fi
+    if [[ ! -f $etc/setup/state.json ]]; then
+        absent "$units/vps-monitor-tunnel.service"
+        absent /usr/lib/systemd/system/vps-monitor-tunnel.service
+        absent /run/systemd/system/vps-monitor-tunnel.service
+        absent "$etc/setup/tunnel.token"
+    fi
+    printf 'Publish %s only. Use this Cloudflare link, select the account and restrict zone access to the target domain.\n' "$host"
+    "$runner" setup template
+    echo 'Confirm Zone Read and Tunnel, DNS, Cache Rules and Single Redirect Edit. Set a short expiry.'
+    secret token 'Temporary Cloudflare API token:'
+    if ! printf '%s' "$token" | "$runner" setup publish; then
+        unset token
+        die 'Check Cloudflare and rerun setup. Revoke the temporary token.'
+    fi
+    unset token
+    echo 'HTTPS verified. Revoke the temporary API token in Cloudflare now.'
+    "$runner" setup enroll
+}
+
+settings() {
+    local option scratch candidate
+    [[ -t 0 && -t 1 ]] || die 'Use an interactive administrator terminal.'
+    echo 'Enable one integration. Existing credentials and integrations are never replaced.'
+    read -r -p '1 Slack, 2 agent, 3 protected reports, 4 encrypted backups, Enter to cancel: ' option
+    [[ -n $option ]] || return 0
+    scratch=$(mktemp -d /run/vps-monitor-settings.XXXXXXXX)
+    cd "$scratch"
+    trap 'rm -f -- daily.webhook incident.webhook agent.json agent.token; rmdir "$PWD"' EXIT
+    case "$option" in
+        1)
+            jq -e '.slack==false' <<< "$info" >/dev/null || die 'Slack already enabled.'
+            absent "$etc/daily.webhook"
+            absent "$etc/incident.webhook"
+            ask_slack
+            yes_to 'Enable real Slack delivery and restart the monitor service?' || die 'Cancelled.'
+            candidate_config
+            sed -i '/^\[slack\]$/,/^\[/s/^enabled = false$/enabled = true/' "$candidate"
+            "$runner" setup inspect --config "$candidate" | jq -e '.slack==true' >/dev/null
+            write_slack
+            commit_config "$candidate"
+            systemctl restart vps-monitor.service
+            ;;
+        2)
+            jq -e '.users==false' <<< "$info" >/dev/null || die 'User monitoring already configured.'
+            absent "$agentetc"
+            absent "$etc/users.token"
+            ask_agent
+            yes_to 'Add agent to the dedicated socket group and enable its timer?' || die 'Cancelled.'
+            candidate_config
+            printf '\n[users]\nservices = ["engine"]\ncontainers = []\n' >> "$candidate"
+            "$runner" setup inspect --config "$candidate" >/dev/null
+            write_agent
+            commit_config "$candidate"
+            systemctl enable --now vps-monitor-users.service
+            agent_manager daemon-reload
+            agent_manager enable --now vps-monitor-agent.timer
+            echo 'Verify the next agent sample after group membership refresh.'
+            ;;
+        3)
+            trusted_path /var/lib/vps-monitor-reports
+            yes_to 'Reconcile existing reports every five minutes?' || die 'Cancelled.'
+            systemctl start vps-monitor-reconcile.service
+            check_backup_inventory
+            systemctl enable --now vps-monitor-reconcile.timer
+            ;;
+        4)
+            ask_backup
+            yes_to 'Enroll encrypted backups and enable pruning after the first successful backup?' || die 'Cancelled.'
+            install -d -m 0700 -o "$name" -g "$name" "$dest"
+            as_monitor db enroll "$state" "$recipient"
+            systemctl start vps-monitor-backup.service
+            systemctl enable --now vps-monitor-backup.timer vps-monitor-prune.timer
+            ;;
+        *) die 'Invalid selection.' ;;
+    esac
+}
+
+installed() {
+    [[ $EUID == 0 && -f /etc/arch-release && -d /run/systemd/system ]] || die 'Use the installed command on Arch Linux.'
+    runner="$lib/vps-monitor"
+    exec 9>/run/vps-monitor-install.lock
+    flock -n 9 || die 'Another install is running.'
+    inventory
+    case "${1:-}" in
+        doctor) summary; echo 'Local configuration and service account checks passed.' ;;
+        status) summary; as_monitor status --config "$etc/config.toml" ;;
+        settings) settings ;;
+        setup)
+            summary
+            if [[ ${2:-} == --preview ]]; then return; fi
+            [[ -t 0 && -t 1 ]] || die 'Use an interactive administrator terminal.'
+            resume_local
+            publish_dashboard ;;
+        *) die 'Unknown action.' ;;
+    esac
 }
 
 main() {
+    if [[ ${1:-} == --installed ]]; then shift; installed "$@"; return; fi
+    mode=${1:-setup}
+    [[ $mode == setup || $mode == --advanced || $mode == --preview ]] || die 'Expected setup, --preview or --advanced.'
     trap 'printf "Installer failed at line %s (exit %s).\n" "$LINENO" "$?" >&2' ERR
     set -E
     preflight
-    configure
+    if [[ $mode == --preview ]]; then echo 'Fresh installation. Local monitoring and the dashboard will be installed.'; return; fi
+    if [[ $mode == --advanced ]]; then configure
+    else
+        [[ -t 1 ]] || die 'Use an interactive administrator terminal.'
+        minimal_config
+    fi
     if ! command -v jq >/dev/null; then
         yes_to 'Install missing jq from the configured Arch repositories?' || die 'jq is required.'
         pacman -S --needed jq
     fi
     write_files
     activate
+    if [[ $mode == setup ]]; then
+        runner="$lib/vps-monitor"
+        publish_dashboard
+    fi
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main; fi

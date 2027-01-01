@@ -77,6 +77,8 @@ jobs:
           cp "$stage"/*.{service,timer} "$units/"
           sed -i "s|^ExecStart=/usr/local/lib/vps-monitor/vps-monitor |ExecStart=$stage/vps-monitor |" "$units"/*.service
           sed -i "s|^ExecStart=/usr/local/lib/vps-monitor/user/send.sh|ExecStart=$stage/send.sh|" "$units/vps-monitor-agent.service"
+          # Validate the embedded connector unit without installing cloudflared on CI.
+          sed 's|^ExecStart=/usr/bin/cloudflared |ExecStart=/usr/bin/true |' internal/app/tunnel.service > "$units/vps-monitor-tunnel.service"
           systemd-analyze verify --man=no "$units"/*.{service,timer}
           tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf vps-monitor-linux-amd64.tar.gz .
           python3 tests/release/check.py "$stage" vps-monitor-linux-amd64.tar.gz "$GITHUB_SHA"

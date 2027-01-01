@@ -80,3 +80,46 @@ if (configure < /dev/null); then exit 1; fi
 printf 'alias\n\n\nn\nn\nn\nn\nn\nn\n' > answers
 if (configure < answers); then exit 1; fi
 echo 'PASS isolated installer checks'
+
+# No optional prompts, writes, or service operations before confirmation.
+services=(vps-monitor.service)
+printf 'monitor.example.org\ny\n' > answers
+minimal_config < answers
+render_config > minimal.toml
+grep -qx 'rp_id = "monitor.example.org"' minimal.toml
+grep -qx 'enabled = false' minimal.toml
+[[ $server == arch-dev && $agent == false && -z $recipient && -z $heartbeat ]]
+if (minimal_config <<< $'monitor.example.org\nn'); then exit 1; fi
+if (minimal_config <<< $'bad/name\ny'); then exit 1; fi
+if (ss() { echo occupied; }; minimal_config <<< $'monitor.example.org\ny'); then exit 1; fi
+
+# Existing dashboard identity is reused without prompting or rewriting.
+host=monitor.example.org
+freshness=fresh
+before=$(cksum minimal.toml)
+resume_local < /dev/null
+[[ $before == "$(cksum minimal.toml)" ]]
+echo 'PASS minimal installer and existing dashboard'
+
+# Preserve enrollment unless the service detects a changed inventory.
+(
+    systemctl() { return 0; }
+    as_monitor() { printf '%s\n' "$*" >> "$scratch/backup-actions"; }
+    check_backup_inventory < /dev/null
+    [[ $(wc -l < "$scratch/backup-actions") -eq 1 ]]
+    grep -q '^db verify ' "$scratch/backup-actions"
+)
+(
+    systemctl() { return 0; }
+    as_monitor() {
+        case "$2" in
+            verify) [[ -f "$scratch/enrolled" ]] ;;
+            enroll) touch "$scratch/enrolled" ;;
+            *) exit 1 ;;
+        esac
+    }
+    printf 'y\nage1%058d\n' 1 > answers
+    check_backup_inventory < answers
+    [[ -f $scratch/enrolled ]]
+)
+echo 'PASS backup inventory checks'

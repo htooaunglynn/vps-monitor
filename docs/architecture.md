@@ -48,6 +48,14 @@ flowchart TD
 
 The arrows show logical flow. The tunnel connector initiates the network connection outward. The external heartbeat service must have its own alert path. A missed heartbeat indicates a failure somewhere along that path. It does not identify a power, network or application failure by itself.
 
+### Local setup and publication
+
+The reviewed release installer and installed administrator commands share a local installation lock. The Go entry point dispatches setup through internal/app. The administrator-owned installer handles system changes and runs ordinary monitoring checks under the service identity. The existing status and doctor interfaces with `--config` retain their output formats.
+
+The one-shot setup client sends management requests only to the Cloudflare API. It saves a random ownership marker, hostname, zone, tunnel and DNS IDs and progress flags in `/etc/vps-monitor/setup/state.json`. Atomic replacement and a pending publication flag let a retry distinguish interrupted DNS creation from a previously verified record. The management token stays in memory. Only the dedicated connector receives the separate tunnel token through a systemd credential.
+
+The tunnel ends at the dashboard loopback listener. Passkey setup uses the UID-checked administrator socket on the VPS. The browser cannot issue invitations or approve keys. See [setup and rollback](setup.md) for permissions and recovery.
+
 ### Accounts and trust
 
 | Principal | Permitted work | Explicit boundary |

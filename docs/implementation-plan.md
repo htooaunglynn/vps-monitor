@@ -8,6 +8,8 @@
 
 Start with the [VM setup guide](../README.md#set-up-v01-on-an-arch-linux-vm) for the v0.1 trial or the [developer build](../README.md#start-with-the-go-application) for a fresh checkout. The [requirement review](project-review.md) separates local component tests from live acceptance. The v0.1 artifact for `149dac2` passed [Actions](https://github.com/htooaunglynn/vps-monitor/actions/runs/53096739666) and source attestation verification. Verify each newer revision separately. [Optional integrations](optional-services.md) need live acceptance.
 
+The [setup wizard](setup.md) covers initial installation, compatible retries, Cloudflare publication and local passkey approval for BR-07 through BR-10. Local fixture coverage includes repeat setup, DNS rollback and approval mismatches. The Arch installation and rollback rehearsal, Cloudflare test zone, independent network and physical device checks remain open under [phase 2D](step-2d.md).
+
 ## 2. Release sequence and dependencies
 
 | Release | Usable outcome | Depends on | Requirement IDs |
