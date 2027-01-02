@@ -1,0 +1,58 @@
+name: Pull request CI
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check and build the embedded dashboard
+        working-directory: web
+        run: |
+          npm exec --yes --package=node@26.14.0 --package=pnpm@11.25.0 -- bash -ec '
+            pnpm install --frozen-lockfile
+            pnpm check
+            pnpm build
+          '
+      - name: Build and test Go with loopback fixtures
+        env:
+          VPS_MONITOR_TEST_LOOPBACK: '1'
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/vps-monitor" ./cmd/vps-monitor
+          go vet ./...
+          go test -p 1 -count=1 ./...
+      - name: Test collectors and installer
+        run: |
+          bash -n collectors/system/metrics.sh
+          bash tests/collectors/metrics_test.sh
+          bash collectors/user/test.sh
+          bash -n deploy/install.sh
+          bash tests/release/installer_test.sh
+          python3 -B -m unittest discover -s tests/release -p 'test_*.py'
+      - name: Test dashboard and passkeys in Chromium
+        working-directory: web
+        run: |
+          npm exec --yes --package=node@26.14.0 --package=pnpm@11.25.0 -- bash -ec '
+            pnpm exec playwright install chromium
+            pnpm test
+          '

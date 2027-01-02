@@ -266,6 +266,8 @@ The second command serializes the suites that use port 8080.
 
 ### Check a change
 
+[Pull request CI](.github/workflows/ci.yml) runs on every pull request and each new push to it. To merge into `main`, bring the branch up to date and pass **Build and test**. This check builds the dashboard and Go binary, runs Go vet and tests, checks collectors and installers with fixtures, and runs the [Chromium tests](#phase-2c-browser-checks). The release build remains manual.
+
 ```bash
 gofmt -l cmd internal web/*.go
 go vet ./...
