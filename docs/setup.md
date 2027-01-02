@@ -11,9 +11,24 @@ Use a private administrator console and a reviewed release containing the [wizar
 
 ## Authorize and verify
 
-Use the [account token template](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/) printed by the wizard. Confirm **Zone Read**, **DNS Edit**, **Cloudflare Tunnel Edit**, **Cache Rules Edit** and **Single Redirect Edit**. Cloudflare may label the last two Cache Settings and Dynamic URL Redirects. Stop if the template reports unresolved permissions. Limit zone permissions to the intended domain and set a short expiry. Tunnel edit access applies to the account. DNS and rules permissions can affect other hosts in the zone.
+1. In a private VPS terminal, run `sudo vps-monitor setup`. Enter a hostname such as `monitor.example.org` without `https://`. The wizard creates the DNS record.
+2. At the hidden token prompt, type `?` and press Enter. Copy the entire URL starting with `https://dash.cloudflare.com/`, including any wrapped lines. Paste it into your **browser address bar**. You can also run `vps-monitor setup template` in another terminal to print it again.
+3. Select the Cloudflare account that owns the domain. If the [prefilled link](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/) is missing, open [Cloudflare](https://dash.cloudflare.com/) and search for **Account API tokens**. You can also go to **Manage account → Settings → Access management → Account API tokens**. Select **Create Token → Custom token → Get started**. If you cannot create one, check [account token permissions](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/).
+4. Name the token **VPS Monitor setup**. Check all five entries, even when the form was prefilled.
 
-Paste the management token once in the hidden prompt. Keep it out of chat, command arguments and logs. Revoke it at Cloudflare when the wizard returns or stops. Local disposal cannot revoke a provider token.
+| Scope | Permission | Access |
+|---|---|---|
+| Account | Cloudflare Tunnel | Edit |
+| Zone | Zone | Read |
+| Zone | DNS | Edit |
+| Zone | Cache Rules or Cache Settings | Edit |
+| Zone | Single Redirect or Dynamic Redirect | Edit |
+
+5. In **Zone Resources**, include only the parent zone, such as `example.org` for `monitor.example.org`. Tunnel Edit applies across the account. Choose a short expiry that covers the setup. Select **Continue to summary → Create Token**.
+6. Copy the secret value shown once. Return to the terminal and paste **only the token** at the hidden prompt. Press Enter. No characters appear as you paste. Keep it out of chat, command arguments and logs.
+7. Revoke the temporary token on the **Account API tokens** page after success or failure. The tunnel connector uses a separate credential.
+
+An HTTP 400 means Cloudflare rejected the request. RC.6 does not show which GET failed. Verify the token value, account, zone scope and all five permissions. In this checkout the error includes the operation and a numeric API code when available. Share only that diagnostic if you need help.
 
 Setup creates a dedicated [remotely managed tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel-api/), a restricted connector and a deny fallback. It appends a hostname-specific [cache bypass](https://developers.cloudflare.com/cache/how-to/cache-rules/create-api/) and [HTTPS redirect](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/create-api/) before creating a proxied CNAME. It preserves unrelated rules. It refuses to take over a manually created record or a shared tunnel. The connector needs outbound connectivity on port 7844 and a cloudflared build supporting [token files](https://developers.cloudflare.com/tunnel/reference/run-parameters/).
 
@@ -45,6 +60,22 @@ In this checkout, new tunnel names include the dashboard hostname and a unique s
 | DNS result unknown | Check the exact record, ownership comment and tunnel target against administrator-only setup state. Resume with the same state. Never remove the state file to force a new installation. |
 | Invitation expired | Rerun setup. A healthy verified installation rechecks public access and skips Cloudflare authorization. An existing pending key requires its exact browser ID. Reject an unrecognized or abandoned key using the [local controls](optional-services.md) before requesting another invitation. |
 | Approved key unavailable | Use the separate [owner recovery process](step-2d.md). Setup never revokes working keys or changes the pinned origin. |
+
+## Uninstall and clean up Cloudflare
+
+Use an installed release containing uninstall. RC.6 and older releases do not have this command. Run `sudo vps-monitor uninstall --preview` to see the directories and Cloudflare identifiers. Save the checklist somewhere private before removal.
+
+Run `sudo vps-monitor uninstall` and type `DELETE` to permanently remove the local service, dashboard, dedicated connector, timers, account, binaries, settings, tokens, databases, passkey registrations and recognized private rollback copies. Any other answer cancels. There is no undo. Shared packages such as cloudflared, independent report producers, offsite backups and the agent account remain intact.
+
+When prompted for Cloudflare removal, choose **No** to clean up manually, or **Yes** and use a fresh temporary token as described above. Automatic cleanup checks the saved ownership information, disconnected tunnel, ingress routes, DNS aliases in the selected zone and matching individual rules. If you reused the tunnel elsewhere, always choose **No**. Cleanup can stop partway through if permissions change. Missing access does not prevent local removal.
+
+For manual cleanup, open [Cloudflare](https://dash.cloudflare.com/). Use the actual hostname and identifiers printed by the wizard. Skip absent records and never delete a whole zone or ruleset.
+
+1. **DNS → Records**. Find the dashboard CNAME. Verify the ID if available, the hostname and the target `<tunnel-id>.cfargotunnel.com` before deleting it.
+2. **Caching → Cache Rules**. Delete only the dashboard hostname’s bypass rule. Its reference ends in `_cache`.
+3. **Rules → Redirect Rules**. Delete only the HTTP to HTTPS redirect for that hostname. Its reference ends in `_https`.
+4. **Networking → Tunnels**. Match the tunnel name and ID. Verify that no other hostname, network or connector uses it before deletion.
+5. **Account API tokens**. Revoke the temporary token. Remove the old dashboard passkey from your device’s password manager. Review external archives and any independent report jobs separately.
 
 ## Rollback and release evidence
 

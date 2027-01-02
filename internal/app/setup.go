@@ -48,10 +48,13 @@ func setupCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return json.NewEncoder(out).Encode(map[string]any{"host": c.Web.RPID, "server": c.Server, "database": c.Database, "slack": c.Slack.Enabled, "users": len(c.Users.Services)+len(c.Users.Containers) > 0})
 	}
+	if args[0] == "uninstall" && !(len(args) == 1 || len(args) == 2 && args[1] == "--preview") {
+		return errors.New("usage: sudo vps-monitor uninstall [--preview]")
+	}
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("use a trusted administrator terminal on the installed Arch Linux VPS")
 	}
-	if len(args) == 1 || len(args) == 2 && args[0] == "setup" && args[1] == "--preview" {
+	if len(args) == 1 || len(args) == 2 && (args[0] == "setup" || args[0] == "uninstall") && args[1] == "--preview" {
 		return syscall.Exec("/usr/bin/bash", append([]string{"bash", "/usr/local/lib/vps-monitor/install.sh", "--installed"}, args...), []string{"PATH=/usr/bin:/bin", "HOME=/root", "LANG=C"})
 	}
 	if len(args) != 2 || args[0] != "setup" {
@@ -64,6 +67,17 @@ func setupCommand(ctx context.Context, args []string, out io.Writer) error {
 	switch args[1] {
 	case "verify":
 		return setup.Verify(ctx, c.Web.RPID)
+	case "cleanup":
+		// The uninstall wizard passes the confirmed host and token over stdin.
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 4600))
+		if err != nil {
+			return errors.New("cannot read cleanup authorization")
+		}
+		confirmation, token, ok := strings.Cut(string(raw), "\n")
+		if !ok || confirmation != "DELETE "+c.Web.RPID {
+			return errors.New("missing Cloudflare cleanup confirmation")
+		}
+		return setup.Cleanup(ctx, c.Web.RPID, token, setupDir+"/state.json", out)
 	case "publish":
 		token, err := io.ReadAll(io.LimitReader(os.Stdin, 4097))
 		if err != nil || len(token) > 4096 {

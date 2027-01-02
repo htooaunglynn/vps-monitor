@@ -48,6 +48,35 @@ func client() *http.Client {
 var missing = errors.New("Cloudflare resource missing")
 var uncertain = errors.New("Cloudflare request unconfirmed, rerun setup to reconcile")
 
+// Only report known operations and numeric codes, never provider text or URLs.
+func operation(path string) string {
+	switch {
+	case strings.HasPrefix(path, "/zones?"):
+		return "zone lookup"
+	case strings.Contains(path, "/dns_records"):
+		return "DNS records"
+	case strings.Contains(path, "http_request_cache_settings"):
+		return "cache rule lookup"
+	case strings.Contains(path, "http_request_dynamic_redirect"):
+		return "redirect rule lookup"
+	case strings.Contains(path, "/rulesets"):
+		return "dashboard rules"
+	case strings.HasSuffix(path, "/token"):
+		return "tunnel connector token"
+	case strings.HasSuffix(path, "/configurations"):
+		return "tunnel routes"
+	default:
+		return "tunnel inventory"
+	}
+}
+
+func validateToken(token string) error {
+	if token == "" || strings.ContainsAny(token, " \t\r\n:/") || len(token) > 4096 {
+		return errors.New("paste only the API token copied after Create Token. Open the template URL in your browser")
+	}
+	return nil
+}
+
 func (a api) call(ctx context.Context, method, path string, body, out any) error {
 	var data []byte
 	if body != nil {
@@ -66,7 +95,7 @@ func (a api) call(ctx context.Context, method, path string, body, out any) error
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case 401, 403:
-		return errors.New("Cloudflare denied access, check account, zone and token permissions")
+		return fmt.Errorf("Cloudflare denied %s (HTTP %d). Check the account, zone and five token permissions", operation(path), resp.StatusCode)
 	case 404:
 		return missing
 	case 429:
@@ -82,6 +111,7 @@ func (a api) call(ctx context.Context, method, path string, body, out any) error
 	var envelope struct {
 		Success bool
 		Result  json.RawMessage
+		Errors  []struct{ Code int }
 		Info    struct {
 			Pages int `json:"total_pages"`
 		} `json:"result_info"`
@@ -91,7 +121,11 @@ func (a api) call(ctx context.Context, method, path string, body, out any) error
 		return uncertain
 	}
 	if resp.StatusCode/100 != 2 || !envelope.Success {
-		return fmt.Errorf("Cloudflare rejected %s (HTTP %d), check permissions and rule limits", method, resp.StatusCode)
+		code := ""
+		if len(envelope.Errors) > 0 && envelope.Errors[0].Code > 0 {
+			code = fmt.Sprintf(", code %d", envelope.Errors[0].Code)
+		}
+		return fmt.Errorf("Cloudflare rejected %s (%s, HTTP %d%s). Check the token value, scope and permissions", operation(path), method, resp.StatusCode, code)
 	}
 	if envelope.Info.Pages > 1 {
 		return errors.New("ambiguous Cloudflare inventory")
@@ -129,6 +163,7 @@ func (a api) zone(ctx context.Context, host string) (zone, error) {
 }
 
 type rule struct {
+	ID          string `json:"id,omitempty"`
 	Description string `json:"description,omitempty"`
 	Ref         string `json:"ref"`
 	Action      string `json:"action"`
@@ -148,9 +183,17 @@ func policies(host, marker string) map[string]rule {
 		"target_url": object{"expression": fmt.Sprintf(`concat("https://%s", http.request.uri.path)`, host)},
 	}
 	return map[string]rule{
-		"http_request_cache_settings":   {"Bypass cache for " + host, marker + "_cache", "set_cache_settings", match, object{"cache": false}, true},
-		"http_request_dynamic_redirect": {"Redirect to HTTPS for " + host, marker + "_https", "redirect", match + " and (not ssl)", object{"from_value": redirect}, true},
+		"http_request_cache_settings":   {Description: "Bypass cache for " + host, Ref: marker + "_cache", Action: "set_cache_settings", Expression: match, Parameters: object{"cache": false}, Enabled: true},
+		"http_request_dynamic_redirect": {Description: "Redirect to HTTPS for " + host, Ref: marker + "_https", Action: "redirect", Expression: match + " and (not ssl)", Parameters: object{"from_value": redirect}, Enabled: true},
 	}
+}
+
+func matchesRule(actual, want rule) bool {
+	// RC.5 created rules without descriptions. Names and IDs are cosmetic here.
+	actual.ID, actual.Description = want.ID, want.Description
+	left, _ := json.Marshal(actual)
+	right, _ := json.Marshal(want)
+	return bytes.Equal(left, right)
 }
 
 // Only append a rule. Replacing a phase entry point can erase other sites' rules.
@@ -173,11 +216,7 @@ func (a api) ensureRule(ctx context.Context, base, phase string, want rule, appl
 		if r.Ref != want.Ref {
 			continue
 		}
-		// Labels are cosmetic. RC.5 created rules without descriptions.
-		r.Description = want.Description
-		actual, _ := json.Marshal(r)
-		expected, _ := json.Marshal(want)
-		if !bytes.Equal(actual, expected) {
+		if !matchesRule(r, want) {
 			return errors.New("monitor rule changed, review it before continuing")
 		}
 		return nil

@@ -18,7 +18,7 @@ system_units=(vps-monitor.service vps-monitor-{collect,report,backup,prune,recon
 timers=(vps-monitor-collect.timer vps-monitor-report.timer)
 services=(vps-monitor.service)
 
-die() { printf 'Installation stopped. %s\n' "$1" >&2; exit 1; }
+die() { printf '%s stopped. %s\n' "${operation:-Installation}" "$1" >&2; exit 1; }
 absent() { [[ ! -e $1 && ! -L $1 ]] || die "Existing path $1. Follow the upgrade runbook."; }
 yes_to() {
     local answer
@@ -385,21 +385,194 @@ check_backup_inventory() {
     fi
 }
 
+token_help() {
+    printf '\n1. Open this full URL in your browser (copy the entire line):\n%s\n' "$1"
+    cat <<'HELP'
+
+2. If the link fails, open https://dash.cloudflare.com/
+   Select your account. Search for "Account API tokens", or go to
+   Manage account > Settings > Access management > Account API tokens.
+   Choose Create Token > Custom token > Get started.
+
+3. Name it VPS Monitor setup. Check all five permissions:
+   Account   Cloudflare Tunnel                  Edit
+   Zone      Zone                               Read
+   Zone      DNS                                Edit
+   Zone      Cache Rules (Cache Settings)       Edit
+   Zone      Single Redirect (Dynamic Redirect) Edit
+   Limit Zone Resources to the domain containing your dashboard.
+   Set a short expiry. Continue to summary > Create Token.
+
+4. Copy the generated token once. Paste only the token below.
+   Never paste the URL, token ID, Global API Key or tunnel token.
+HELP
+}
+
 token_prompt() {
     local link
     link=$("$runner" setup template)
+    printf '\nCloudflare API token for %s\n' "$host"
     if [[ -t 1 && ${TERM:-dumb} != dumb ]]; then
-        printf '\033]8;;%s\033\\Open the Cloudflare token form\033]8;;\033\\\n' "$link"
+        printf '\033]8;;%s\033\\Open the prefilled Cloudflare form\033]8;;\033\\\n' "$link"
     else
-        printf '%s\n' "$link"
+        token_help "$link"
     fi
-    printf 'Limit access to your zone and set a short expiry.\n'
-    printf 'Read: Zone. Edit: Tunnel, DNS, Cache Rules and Single Redirect.\n'
+    printf 'If the form is missing, type ? and press Enter for the full link and manual steps.\n'
+    printf 'Select your account and limit zone access to the parent domain.\n'
+    printf 'Check Zone Read and Tunnel, DNS, Cache Rules and Single Redirect Edit.\n'
+    printf 'Create the token, then copy the secret value from Cloudflare.\n'
     while true; do
-        secret token 'Paste temporary token (hidden), or type ? for the full link: '
-        [[ $token == '?' ]] || break
-        printf '%s\n' "$link"
+        secret token 'Paste token (hidden) or type ? for the full URL and instructions: '
+        case "$token" in
+            '?') token_help "$link" ;;
+            *:*|*/*|*[[:space:]]*) echo 'Open URLs in your browser. Paste only the generated API token here.' ;;
+            '') echo 'No token entered.'; break ;;
+            *) break ;;
+        esac
     done
+}
+
+cloudflare_guide() {
+    local file="$etc/setup/state.json" tunnel='' label='' marker='' dns=''
+    [[ -n $host ]] || return 0
+    if [[ -f $file && ! -L $file ]] && jq -e --arg h "$host" '
+        .Host==$h and (.Marker|test("^vps_monitor_[0-9a-f]{24}\\z")) and
+        ((.TunnelName // "")|test("^[a-z0-9._-]{0,128}\\z")) and
+        ((.DNS // "")|test("^([0-9a-f]{32})?\\z")) and
+        (.Tunnel|test("^([0-9a-f-]{36})?\\z"))' "$file" >/dev/null 2>&1; then
+        tunnel=$(jq -r .Tunnel "$file")
+        dns=$(jq -r '.DNS // ""' "$file")
+        label=$(jq -r '.TunnelName // .Marker' "$file")
+        marker=$(jq -r .Marker "$file")
+    fi
+    printf '\nCloudflare checklist for %s\n' "$host"
+    printf 'Open https://dash.cloudflare.com/ and select the account and zone.\n'
+    printf 'Skip missing items. Leave shared or unrelated resources alone.\n'
+    printf '1. DNS > Records: find the proxied CNAME for %s.\n' "$host"
+    if [[ -n $dns ]]; then printf '   Record ID: %s\n' "$dns"; fi
+    if [[ -n $tunnel ]]; then printf '   Confirm its target is %s.cfargotunnel.com before deleting.\n' "$tunnel"; fi
+    printf '2. Caching > Cache Rules: remove only the cache bypass for %s.\n' "$host"
+    printf '3. Rules > Redirect Rules: remove only the HTTP to HTTPS rule for %s.\n' "$host"
+    if [[ -n $marker ]]; then printf '   Rule references: %s_cache and %s_https\n' "$marker" "$marker"; fi
+    printf '4. Networking > Tunnels: check the published hostname and other routes.\n'
+    printf '   Remove only the dedicated tunnel for %s.\n' "$host"
+    if [[ -n $label ]]; then printf '   Tunnel name: %s    ID: %s\n' "$label" "${tunnel:-unknown}"; fi
+    printf '5. Revoke the temporary setup token in Account API tokens.\n'
+}
+
+# Only recognize the private snapshots produced by the upgrade and rollback procedures.
+snapshot_dirs() {
+    local dir
+    for dir in "${state}"-{rollback,failed}.????????; do
+        [[ -e $dir || -L $dir ]] || continue
+        [[ -d $dir && ! -L $dir && $(stat -c '%u:%a' "$dir") == 0:700 &&
+           -f $dir/lib/REVISION && -f $dir/lib/vps-monitor && -f $dir/etc/config.toml ]] ||
+            die "Unrecognized backup at $dir. Inspect it before uninstalling."
+        remove_dirs+=("$dir")
+    done
+}
+
+uninstall_plan() {
+    local d mounts identity
+    [[ $(readlink /usr/local/bin/vps-monitor) == "$lib/vps-monitor" ]] || die 'Unexpected command link.'
+    identity=$(getent passwd vps-monitor)
+    [[ $identity =~ ^vps-monitor:x:[1-9][0-9]*:[1-9][0-9]*:[^:]*:/nonexistent:/usr/bin/nologin$ &&
+       $(getent group vps-monitor) =~ ^vps-monitor:x:[1-9][0-9]*:$ ]] || die 'Unexpected service identity.'
+    for d in /usr/local/bin /var/lib /etc/systemd "$userunits" "$lib/install.sh"; do trusted_path "$d"; done
+    remove_dirs=("$state" "$etc" "$lib")
+    for d in "$agentetc" "$heart"; do
+        [[ -e $d || -L $d ]] || continue
+        trusted_path "$d"
+        remove_dirs+=("$d")
+    done
+    if [[ -d $agentetc ]]; then
+        [[ $(getent group vps-monitor-users) == vps-monitor-users:x:*:agent ]] || die 'Unexpected agent group membership.'
+        agent_manager list-unit-files --no-pager >/dev/null || die 'Start the agent user manager and retry.'
+    fi
+    snapshot_dirs
+    mounts=$(findmnt -rn -o TARGET)
+    for d in "${remove_dirs[@]}"; do
+        [[ -d $d && ! -L $d ]] || die "Unexpected directory $d."
+        if awk -v p="$d" '$0==p || index($0,p"/")==1 {found=1} END{exit !found}' <<< "$mounts"; then
+            die "Unmount storage under $d before uninstalling."
+        fi
+    done
+    printf '\nRemove VPS Monitor from this server\n'
+    printf 'This permanently deletes history, passkeys, sessions, settings and local credentials.\n'
+    printf 'It removes the monitor services, timers, account, CLI and these directories:\n'
+    printf '  %s\n' "${remove_dirs[@]}"
+    printf 'Shared packages, external backups and independently managed reports stay in place.\n'
+    if [[ -d $dest ]]; then printf 'Review external archives separately at %s\n' "$dest"; fi
+    if [[ -d /var/lib/vps-monitor-reports ]]; then echo 'Review the external report producer and /var/lib/vps-monitor-reports separately.'; fi
+    cloudflare_guide
+}
+
+uninstall_confirm() {
+    local reply
+    [[ -t 0 && -t 1 ]] || die 'Use a private interactive terminal.'
+    read -r -p 'Type DELETE to permanently remove this local installation: ' reply || return 1
+    [[ $reply == DELETE ]]
+}
+
+uninstall_monitor() {
+    local -a remove_dirs=() installed_units=("${system_units[@]}") enabled=()
+    local operation=Uninstall unit token='' active agent_installed=false cleanup=false
+    [[ $# == 0 || ( $# == 1 && $1 == --preview ) ]] || die 'Use uninstall or uninstall --preview.'
+    uninstall_plan
+    if [[ ${1:-} == --preview ]]; then echo 'Preview only. No changes made.'; return; fi
+    uninstall_confirm || die 'Cancelled. No changes made.'
+    if [[ -n $host && -f $etc/setup/state.json && ! -L $etc/setup/state.json ]] &&
+        yes_to 'Also delete the dedicated Cloudflare DNS, rules and tunnel using a temporary token?'; then
+        token_prompt
+    fi
+    active=$(systemctl list-units --state=active,activating,deactivating --no-legend --plain 'vps-monitor-*.service' |
+        awk '$1 !~ /^vps-monitor-(dashboard|tunnel|users)\.service$/ {print $1}')
+    [[ -z $active ]] || die 'A monitor job is busy. Retry after it finishes.'
+    if [[ -d $agentetc ]]; then
+        agent_installed=true
+        agent_manager disable --now vps-monitor-agent.timer
+        agent_manager stop vps-monitor-agent.service
+    fi
+    if [[ -f $units/vps-monitor-tunnel.service ]]; then installed_units+=(vps-monitor-tunnel.service); fi
+    for unit in "${installed_units[@]}"; do
+        [[ $unit != *@.* && -f $units/$unit ]] || continue
+        case "$unit" in
+            *.timer|vps-monitor-dashboard.service|vps-monitor-users.service|vps-monitor-tunnel.service)
+                enabled+=("$unit") ;;
+        esac
+    done
+    if [[ -d $heart ]]; then enabled+=(vps-monitor-heartbeat@primary.timer); fi
+    if (( ${#enabled[@]} )); then systemctl --quiet disable --now "${enabled[@]}"; fi
+    systemctl stop vps-monitor.service
+    active=$(systemctl list-units --state=active,activating,deactivating --no-legend --plain 'vps-monitor*')
+    [[ -z $active ]] || die 'A monitor job is still running. Wait for it to finish and retry.'
+    if [[ -n $token ]]; then
+        if printf 'DELETE %s\n%s' "$host" "$token" | "$runner" setup cleanup; then cleanup=true; fi
+        unset token
+        printf 'Revoke the temporary API token in Cloudflare now.\n'
+    fi
+    if [[ -n $host && $cleanup == false ]]; then
+        printf '\nCloudflare cleanup skipped or incomplete. Save this checklist.\n'
+        cloudflare_guide
+    fi
+    for unit in "${installed_units[@]}"; do
+        rm -f -- "$units/$unit"
+        if [[ $unit == *.timer ]]; then rm -f -- "/var/lib/systemd/timers/stamp-$unit"; fi
+    done
+    rm -f -- "$userunits"/vps-monitor-agent.{service,timer} /var/lib/systemd/timers/stamp-vps-monitor-heartbeat@primary.timer
+    systemctl daemon-reload
+    if [[ $agent_installed == true ]]; then
+        agent_manager daemon-reload
+        runuser -u agent -- rm -f -- "/run/user/$(id -u agent)"/vps-monitor-agent.{json,lock}
+        groupdel vps-monitor-users
+    fi
+    rm -r --one-file-system -- "${remove_dirs[@]}"
+    rm -f -- /usr/local/bin/vps-monitor
+    userdel vps-monitor
+    if getent group vps-monitor >/dev/null; then groupdel vps-monitor; fi
+    rm -f -- /run/vps-monitor-install.lock
+    printf '\nVPS Monitor removed locally.\n'
+    if [[ -n $host ]]; then printf 'Remove the passkey for %s from your password manager.\n' "$host"; fi
 }
 
 publish_dashboard() {
@@ -447,6 +620,7 @@ publish_dashboard() {
     if [[ ${mode:-} == setup ]]; then printf '\n[3/3] '; fi
     printf 'Connect %s to Cloudflare\n' "$host"
     token_prompt
+    [[ -n $token ]] || die 'No API token supplied. Resume with sudo vps-monitor setup'
     if ! printf '%s' "$token" | "$runner" setup publish; then
         unset token
         printf '\nPublic setup incomplete. Revoke the temporary token.\n' >&2
@@ -523,6 +697,7 @@ installed() {
     flock -n 9 || die 'Another install is running.'
     inventory
     case "${1:-}" in
+        uninstall) shift; uninstall_monitor "$@" ;;
         doctor) summary; echo 'Local configuration and service account checks passed.' ;;
         status) summary; as_monitor status --config "$etc/config.toml" ;;
         settings) settings ;;

@@ -87,8 +87,11 @@ type publisher struct {
 }
 
 func Publish(ctx context.Context, host, token, file string, connect func(context.Context, string) error, out io.Writer) error {
-	if !ValidHost(host) || token == "" {
-		return errors.New("missing token or invalid hostname")
+	if !ValidHost(host) {
+		return errors.New("invalid hostname")
+	}
+	if err := validateToken(token); err != nil {
+		return err
 	}
 	s, err := load(file, host)
 	if err != nil {
