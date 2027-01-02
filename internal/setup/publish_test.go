@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -125,7 +126,7 @@ func (m *provider) request(r *http.Request) (*http.Response, error) {
 	return response(200, object{}), nil
 }
 func TestPublish(t *testing.T) {
-	for _, name := range []string{"repeat", "interrupted", "lost", "conflict", "rollback", "existing", "inactive", "shared"} {
+	for _, name := range []string{"repeat", "legacy", "interrupted", "lost", "conflict", "rollback", "existing", "inactive", "shared"} {
 		t.Run(name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "state")
 			s, err := load(file, host)
@@ -133,11 +134,14 @@ func TestPublish(t *testing.T) {
 				t.Fatal(err)
 			}
 			m := &provider{t: t, rules: map[string]ruleset{"http_request_cache_settings": {zid, []rule{{Ref: "unrelated"}}}}, loseResponse: name == "lost", inactive: name == "inactive"}
+			if name == "legacy" {
+				s.TunnelName = ""
+			}
 			if name == "conflict" {
 				m.dns = []record{{Type: "A"}}
 			}
 			if name == "shared" {
-				m.tunnels = []object{{"name": s.Marker, "id": tid, "remote_config": true}}
+				m.tunnels = []object{{"name": s.TunnelName, "id": tid, "remote_config": true}}
 				m.config = object{"config": object{"ingress": []ingress{{"unrelated.example.org", "http://localhost:80"}}}}
 			}
 			p := publisher{api: api{"https://mock.invalid", "synthetic", &http.Client{Transport: transport(m.request)}}, out: io.Discard,
@@ -168,6 +172,18 @@ func TestPublish(t *testing.T) {
 			}
 			if err != nil || !s.Verified || len(m.dns) != 1 || len(m.rules) != 2 || len(m.rules["http_request_cache_settings"].Rules) != 2 {
 				t.Fatalf("initial provision: %v", err)
+			}
+			if name == "legacy" {
+				if m.tunnels[0]["name"] != s.Marker {
+					t.Fatal("legacy tunnel renamed")
+				}
+				for _, set := range m.rules {
+					for i := range set.Rules {
+						set.Rules[i].Description = ""
+					}
+				}
+			} else if !strings.Contains(m.tunnels[0]["name"].(string), host) || m.rules["http_request_cache_settings"].Rules[1].Description != "Bypass cache for "+host || m.rules["http_request_dynamic_redirect"].Rules[0].Description != "Redirect to HTTPS for "+host {
+				t.Fatal("missing resource labels")
 			}
 			writes := m.writes
 			s, err = load(file, host)
@@ -242,6 +258,28 @@ func TestPublicChecks(t *testing.T) {
 		ok, _ := probe(t.Context(), c, host)
 		if ok != (bad == "") {
 			t.Fatal(bad)
+		}
+	}
+}
+
+func TestVerificationTimeoutDetails(t *testing.T) {
+	for _, reason := range []string{"DNS lookup failed", "HTTP 502", "request timed out", "connection failed"} {
+		c := client()
+		c.Transport = transport(func(r *http.Request) (*http.Response, error) {
+			switch reason {
+			case "DNS lookup failed":
+				return nil, &net.DNSError{Name: "private-error", IsNotFound: true}
+			case "HTTP 502":
+				return response(502, "private-error"), nil
+			case "request timed out":
+				return nil, context.DeadlineExceeded
+			default:
+				return nil, errors.New("private-error")
+			}
+		})
+		err := verifyPublic(t.Context(), c, host, 0)
+		if err == nil || !strings.Contains(err.Error(), reason) || !strings.Contains(err.Error(), "/login/") || strings.Contains(err.Error(), "private-error") {
+			t.Fatalf("unexpected diagnostic: %v", err)
 		}
 	}
 }
