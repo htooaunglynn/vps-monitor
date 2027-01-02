@@ -61,10 +61,42 @@ test("virtual passkey, local approval, private read and sign-out", async ({
       body: Buffer.concat(parts),
     });
   });
+  await page.addInitScript(() => {
+    const create = navigator.credentials.create.bind(navigator.credentials);
+    navigator.credentials.create = async (options) => {
+      const selection = options?.publicKey?.authenticatorSelection;
+      document.body.dataset.attachment = selection?.authenticatorAttachment ?? "any";
+      document.body.dataset.verification = selection?.userVerification;
+      document.body.dataset.resident = selection?.residentKey;
+      if (selection?.authenticatorAttachment === "cross-platform")
+        throw new DOMException("Cancelled", "NotAllowedError");
+      return create(options);
+    };
+  });
   await page.goto("https://monitor.test/invitation/");
+  await page.setViewportSize({ width: 375, height: 820 });
+  const form = page.locator("body");
+  const primary = page.getByRole("button", { name: "Create passkey" });
+  const alternate = page.getByRole("button", { name: "Use a phone or security key" });
+  await expect(alternate).toBeVisible();
+  await page.evaluate(() => {
+    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
+      async () => false;
+  });
+  await page.locator("#invite").fill(admin("invite").invitation);
+  await primary.click();
+  await expect(page.locator("#message")).toContainText("still valid");
+  // The unavailable platform check must leave the same invitation usable.
+  await alternate.click();
+  await expect(form).toHaveAttribute("data-attachment", "cross-platform");
+  await expect(page.locator("#message")).toContainText("new invitation");
+  await page.reload();
   await page.locator("#invite").fill(admin("invite").invitation);
   await page.getByRole("button", { name: "Create passkey" }).click();
   await expect(page.getByText(/Pending approval/)).toBeVisible();
+  await expect(form).toHaveAttribute("data-attachment", "platform");
+  await expect(form).toHaveAttribute("data-verification", "required");
+  await expect(form).toHaveAttribute("data-resident", "required");
   const id = admin("pending").keys[0].ID;
   expect((await page.locator("#message").innerText()).endsWith(id)).toBe(true);
   admin("approve", id);
