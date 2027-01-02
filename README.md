@@ -1,5 +1,10 @@
 # VPS Monitor
 
+[![Release build status](https://img.shields.io/github/actions/workflow/status/htooaunglynn/vps-monitor/build.yml?branch=main&label=release%20build)](https://github.com/htooaunglynn/vps-monitor/actions/workflows/build.yml)
+[![Latest release including prereleases](https://img.shields.io/github/v/release/htooaunglynn/vps-monitor?include_prereleases&label=release)](https://github.com/htooaunglynn/vps-monitor/releases)
+[![Go version](https://img.shields.io/github/go-mod/go-version/htooaunglynn/vps-monitor)](go.mod)
+[![MIT license](https://img.shields.io/github/license/htooaunglynn/vps-monitor)](LICENSE)
+
 VPS Monitor is a self-hosted monitoring tool for a single Arch Linux VPS. It records CPU, memory and root disk usage in SQLite and shows recent trends on a private dashboard protected by passkeys.
 
 [Install](#one-command-installation) · [Build from source](#start-with-the-go-application) · [Release status](#implementation-progress) · [Documentation](#project-documents) · [License](#license)
