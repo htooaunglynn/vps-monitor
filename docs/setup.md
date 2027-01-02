@@ -21,6 +21,12 @@ Verify the sign-in page, HTTPS redirect, private cache behavior and denied publi
 
 If encrypted backups are enabled, adding the dashboard or protected reports changes the backup inventory. The wizard checks the inventory and can enroll the new stores with the existing public age recipient. Verify the next backup before pruning.
 
+## Create a passkey
+
+On an installed dashboard, run `sudo vps-monitor setup enroll` in a private VPS terminal. Open the displayed invitation URL in your browser and enter the five-minute code. **Create passkey** requests this device’s authenticator. On a Mac, use Safari with Apple Passwords enabled. macOS chooses the provider and asks for Touch ID or another available verification method. Choose **Use a phone or security key** for an external authenticator.
+
+Once the browser starts registration the code is consumed. If you cancel the prompt, rerun enrollment. Compare the full ID displayed by the browser with the pending ID in the terminal before approving it. Then sign in separately.
+
 ## Resume or recover
 
 | Symptom | Action |

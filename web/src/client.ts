@@ -46,16 +46,35 @@ async function api<T>(path: string, body?: unknown, csrf = ""): Promise<T> {
 async function access(e: SubmitEvent) {
   e.preventDefault();
   const invite = el("invite") as HTMLInputElement | null;
-  const button = document.querySelector("form button") as HTMLButtonElement;
-  button.disabled = true;
+  const buttons = document.querySelectorAll<HTMLButtonElement>("#access button");
+  const external = e.submitter?.id === "external";
+  buttons.forEach((button) => (button.disabled = true));
   msg("Waiting for your passkey…");
   try {
     if (invite) {
+      // Registration consumes the code at /begin, even if the OS prompt is cancelled.
+      if (
+        !external &&
+        (await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.()
+          .catch(() => undefined)) === false
+      ) {
+        msg("This browser can’t create a passkey on this device. Try Safari on Mac or use a phone or security key. Your code is still valid until it expires.");
+        return;
+      }
       const { publicKey } = await api<{
         publicKey: PublicKeyCredentialCreationOptionsJSON;
       }>("auth/register/begin", { invitation: invite.value });
       invite.value = "";
-      const key = await startRegistration({ optionsJSON: publicKey });
+      const key = await startRegistration({
+        optionsJSON: {
+          ...publicKey,
+          authenticatorSelection: {
+            ...publicKey.authenticatorSelection,
+            authenticatorAttachment: external ? "cross-platform" : "platform",
+          },
+          hints: external ? ["hybrid", "security-key"] : ["client-device"],
+        },
+      });
       const { id } = await api<{ id: string }>("auth/register/finish", key);
       el("access").hidden = true;
       msg(
@@ -79,7 +98,7 @@ async function access(e: SubmitEvent) {
           : "Sign-in failed. Check your connection and use an approved passkey.",
     );
   } finally {
-    button.disabled = false;
+    buttons.forEach((button) => (button.disabled = false));
   }
 }
 

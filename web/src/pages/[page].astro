@@ -151,7 +151,7 @@ const title = guest
             <p>
               {login
                 ? "Use your approved passkey to view server activity."
-                : "Enter the five-minute invitation from the local console."}
+                : "Enter your five-minute code to create a passkey on this device."}
             </p>
             <form id="access" autocomplete="off" method="post">
               {!login && (
@@ -171,6 +171,9 @@ const title = guest
                 {login ? <FingerprintPattern /> : <KeyRound />}
                 {login ? "Sign in with passkey" : "Create passkey"}
               </button>
+              {!login && (
+                <button type="submit" id="external">Use a phone or security key</button>
+              )}
             </form>
             <p id="message" role="status"></p>
             <a href={login ? "/invitation/" : "/login/"}>
