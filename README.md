@@ -1,10 +1,18 @@
 # VPS Monitor
 
-A personal monitor for one Arch Linux development VPS. Its purpose is to help the owner answer three questions when a coding session stops responding.
+VPS Monitor is a self-hosted monitoring tool for a single Arch Linux VPS. It records CPU, memory and root disk usage in SQLite and shows recent trends on a private dashboard protected by passkeys.
 
-- Is the whole server under pressure, or has the development account reached its limit?
-- When did the problem start, and when was the last reliable reading?
-- Which condition needs attention now?
+[Install](#one-command-installation) · [Build from source](#start-with-the-go-application) · [Release status](#implementation-progress) · [Documentation](#project-documents) · [License](#license)
+
+## What you can monitor
+
+- **Host health.** Check five-minute readings and see when the last sample arrived. The dashboard flags stale data after 15 minutes.
+- **Development workloads.** Enable the optional user collector to compare account resource usage with host usage when a coding session slows down.
+- **Disk incidents.** Track warnings, escalations and recoveries. Enable Slack to receive alerts and a daily summary at 08:00 Asia/Yangon.
+
+The Go service accepts measurements over a local Unix socket. The dashboard provides read-only access to monitoring data. Administration stays in the terminal.
+
+**Release status** — The installer can select release candidates. Review the [remaining live checks](docs/release-readiness.md) before relying on alerts.
 
 ## One-command installation
 
@@ -414,3 +422,7 @@ Use development fixtures and mock notification endpoints by default. Keep secret
 | A planned directory is absent after checkout | Git tracks files. Create the directory when its first file is needed |
 
 **Next verification step.** Rehearse the [setup and rollback procedure](docs/setup.md) on disposable Arch hosts and an authorized test zone. Keep the fixture server isolated.
+
+## License
+
+VPS Monitor is licensed under the [MIT License](LICENSE).
