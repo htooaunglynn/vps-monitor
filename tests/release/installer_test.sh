@@ -138,3 +138,62 @@ token_prompt > prompt.txt <<< $'?\nsynthetic'
 grep -q 'https://dash.cloudflare.com/?fixture' prompt.txt
 if grep -q synthetic prompt.txt; then exit 1; fi
 echo 'PASS Cloudflare link fallback'
+
+# No service, account or removal commands in this block may reach the host.
+(
+    etc=$scratch/config
+    state=$scratch/data
+    lib=$scratch/lib
+    agentetc=$scratch/agent
+    heart=$scratch/heartbeat
+    units=$scratch/system
+    userunits=$scratch/user
+    host=monitor.example.org
+    mkdir -p "$etc/setup" "$state" "$lib" "$units" "$userunits"
+    touch "$units/vps-monitor-dashboard.service" "$units/vps-monitor-collect.timer"
+    cat > "$etc/setup/state.json" <<'STATE'
+{"Host":"monitor.example.org","Marker":"vps_monitor_0123456789abcdef01234567","Tunnel":"11111111-1111-1111-1111-111111111111","DNS":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","TunnelName":"vps-monitor-monitor.example.org-123456789abc"}
+STATE
+    log=$scratch/removal-actions
+    : > "$log"
+    readlink() { echo "$lib/vps-monitor"; }
+    getent() {
+        if [[ $1 == passwd ]]; then echo 'vps-monitor:x:990:991::/nonexistent:/usr/bin/nologin'
+        else echo 'vps-monitor:x:991:'; fi
+    }
+    trusted_path() { :; }
+    findmnt() { echo "${mounts_fixture:-/}"; }
+    stat() { echo '0:700'; }
+    systemctl() { if [[ $1 != list-units ]]; then echo "systemctl $*" >> "$log"; fi; }
+    userdel() { echo "userdel $*" >> "$log"; }
+    groupdel() { echo "groupdel $*" >> "$log"; }
+    rm() { echo "remove $*" >> "$log"; }
+    # Keep the outer fixture cleanup trap outside of these mocked commands.
+    trap - EXIT
+    uninstall_monitor --preview > checklist
+    grep -q '11111111-1111-1111-1111-111111111111.cfargotunnel.com' checklist
+    grep -q 'vps_monitor_0123456789abcdef01234567_cache' checklist
+    grep -q 'vps-monitor-monitor.example.org-123456789abc' checklist
+    grep -q 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' checklist
+    if (uninstall_monitor <<< DELETE) >/dev/null 2>&1; then exit 1; fi
+    if (mounts_fixture="$state/nested"; uninstall_monitor --preview) >/dev/null 2>&1; then exit 1; fi
+    ln -s "$lib" "$state-rollback.12345678"
+    if (uninstall_monitor --preview) >/dev/null 2>&1; then exit 1; fi
+    unlink "$state-rollback.12345678"
+    [[ ! -s $log ]]
+    backup=$state-rollback.abcdefgh
+    mkdir -p "$backup/lib" "$backup/etc"
+    touch "$backup/lib/REVISION" "$backup/lib/vps-monitor" "$backup/etc/config.toml"
+    uninstall_confirm() { return 0; }
+    yes_to() { return 0; }
+    token_prompt() { token=synthetic; }
+    mock_runner() { [[ $* == 'setup cleanup' ]] && cat >/dev/null; return 1; }
+    uninstall_monitor > result
+    grep -q 'Cloudflare cleanup skipped or incomplete' result
+    grep -q 'removed locally' result
+    grep -Fq "$backup" "$log"
+    grep -q 'userdel vps-monitor' "$log"
+    grep -q 'systemctl stop vps-monitor.service' "$log"
+    if grep -Eq 'synthetic|/mnt/offsite|userdel agent' "$log" result; then exit 1; fi
+)
+echo 'PASS simulated uninstall, refusal, preview and manual Cloudflare fallback'

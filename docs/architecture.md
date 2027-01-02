@@ -54,6 +54,8 @@ The reviewed release installer and installed administrator commands share a loca
 
 The one-shot setup client sends management requests only to the Cloudflare API. It saves a random ownership marker, hostname, zone, tunnel and DNS IDs and progress flags in `/etc/vps-monitor/setup/state.json`. Atomic replacement and a pending publication flag let a retry distinguish interrupted DNS creation from a previously verified record. The management token stays in memory. Only the dedicated connector receives the separate tunnel token through a systemd credential.
 
+Uninstall is a terminal-only administrator operation under the same installation lock. Preview performs no removal. Local erasure requires typed confirmation. Optional Cloudflare deletion uses a fresh token on stdin and preflights the stored zone, dedicated tunnel and exact rule references. The command prints manual cleanup details before erasing local state. No HTTP handler exposes removal.
+
 The tunnel ends at the dashboard loopback listener. Passkey setup uses the UID-checked administrator socket on the VPS. The browser cannot issue invitations or approve keys. See [setup and rollback](setup.md) for permissions and recovery.
 
 ### Accounts and trust

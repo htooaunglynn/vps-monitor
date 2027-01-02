@@ -33,6 +33,17 @@ For future versions, [GitHub Actions generates and attaches the installer](docs/
 
 RC.3 starts the wizard on a fresh host, backs up and upgrades a standard running RC.2 installation, or leaves RC.3 unchanged. Keep the private rollback path printed during the upgrade. To finish dashboard setup on RC.3, run `sudo vps-monitor setup`.
 
+### Uninstall from the VPS
+
+The following commands are available in this checkout and require an installed build that includes them. RC.6 does not include uninstall.
+
+```bash
+sudo vps-monitor uninstall --preview
+sudo vps-monitor uninstall
+```
+
+Preview shows the removal plan. Uninstall asks you to type `DELETE` before permanently erasing local data, passkeys, settings and recognized local rollback copies. Cloudflare cleanup is optional. Save the [manual cleanup checklist](docs/setup.md#uninstall-and-clean-up-cloudflare) if you skip it or the token cannot remove a resource.
+
 ### Manual verification and version-specific installation
 
 The short command runs code from GitHub Pages. For independent verification before execution, choose a specific release and confirm its provenance first. Dashboard publication requires an active Cloudflare DNS zone. Review [install.sh](deploy/install.sh) and [verify the artifact](docs/step-1e.md#1-check-the-host-and-source-without-sudo). Run only the release installer from private administrator staging. Never run checkout scripts as root.
@@ -40,7 +51,7 @@ The short command runs code from GitHub Pages. For independent verification befo
 On a fresh VPS, use the release’s checksum-pinned install command in a private terminal. The installer launches setup. It requires Bash, curl, coreutils, tar, gzip, OpenSSL, awk, procps-ng, util-linux, shadow, iproute2 and synchronized time. It asks before installing missing jq or cloudflared. No Go or Node installation is required on the VPS.
 
 1. Enter the permanent dashboard hostname, such as `monitor.example.org`. Confirm it before passkey storage is initialized. The installer starts local collection and the loopback dashboard with default alerts.
-2. Open the printed [Cloudflare token template](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/). Select the account and limit zone access to the intended domain. Check the five permissions in the [setup runbook](docs/setup.md). Paste the temporary token at the hidden prompt. Revoke it after setup, including on failure.
+2. Type `?` at the hidden token prompt for the full URL. Paste that URL into your browser’s address bar. Follow the [step-by-step token guide](docs/setup.md#authorize-and-verify) to use the [Cloudflare token template](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/). Select the account and limit zone access to the intended domain. Check the five permissions in the [setup runbook](docs/setup.md). Paste the temporary token at the hidden prompt. Revoke it after setup, including on failure.
 3. Open the invitation page, enter the five-minute code and register your passkey. Paste the full ID shown by your browser into the trusted terminal to approve that key. Sign in separately.
 
 On a compatible installation with this wizard, use these commands from a trusted administrator terminal.
