@@ -48,7 +48,7 @@ grep -qx 'server_id = "arch-dev"' result.toml
 grep -qx 'enabled = false' result.toml
 freshness=fresh
 (activate)
-grep -qx 'enable --now vps-monitor-collect.timer vps-monitor-report.timer' actions
+grep -qx -- '--quiet enable --now vps-monitor-collect.timer vps-monitor-report.timer' actions
 if grep -Eq 'dashboard|users|heartbeat|reconcile|backup|prune' actions; then exit 1; fi
 
 # Failed activation must stop new units and preserve the configuration.
@@ -68,7 +68,7 @@ grep -qx 'origin = "https://dash.example.org"' web.toml
 grep -qx 'rp_id = "dash.example.org"' web.toml
 freshness=fresh
 (activate)
-grep -qx 'enable --now vps-monitor-dashboard.service' actions
+grep -qx -- '--quiet enable --now vps-monitor-dashboard.service' actions
 
 ln -s missing broken
 for path in broken result.toml; do
@@ -129,3 +129,12 @@ echo 'PASS backup inventory checks'
 if message=$(bash "$repo/deploy/install.sh" --invalid-mode 2>&1); then exit 1; fi
 [[ $message == 'Installation stopped. Expected setup, --preview or --advanced.' ]] || exit 1
 echo 'PASS installer argument forwarding'
+
+# The printable link is available even without clickable terminal links.
+runner=mock_runner
+mock_runner() { printf 'https://dash.cloudflare.com/?fixture\n'; }
+token_prompt > prompt.txt <<< $'?\nsynthetic'
+[[ $token == synthetic ]]
+grep -q 'https://dash.cloudflare.com/?fixture' prompt.txt
+if grep -q synthetic prompt.txt; then exit 1; fi
+echo 'PASS Cloudflare link fallback'
