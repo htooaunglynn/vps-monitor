@@ -27,6 +27,14 @@ On an installed dashboard, run `sudo vps-monitor setup enroll` in a private VPS 
 
 Once the browser starts registration the code is consumed. If you cancel the prompt, rerun enrollment. Compare the full ID displayed by the browser with the pending ID in the terminal before approving it. Then sign in separately.
 
+## DNS verification and retries
+
+The installer creates a proxied CNAME automatically. A healthy connector confirms the tunnel connection. The public checks also require DNS resolution, HTTPS, a safe redirect, private cache headers and blocked administrative routes. If verification fails, the installer withdraws only a newly published record it can still identify as its own. The tunnel and rules remain for a retry.
+
+Revoke the temporary API token after each attempt. Keep the setup state and leave the tunnel name and DNS record alone. Run `sudo vps-monitor setup` with a fresh token to retry. A manually created CNAME can cause an ownership conflict.
+
+In this checkout, new tunnel names include the dashboard hostname and a unique suffix. New rules describe the cache bypass and HTTPS redirect. Existing RC.5 resources keep their original names. Type `?` at the token prompt to print the full URL if the terminal link does not open. Public verification allows up to three minutes and reports the last failing request on timeout.
+
 ## Resume or recover
 
 | Symptom | Action |

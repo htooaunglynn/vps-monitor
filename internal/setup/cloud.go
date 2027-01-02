@@ -129,11 +129,12 @@ func (a api) zone(ctx context.Context, host string) (zone, error) {
 }
 
 type rule struct {
-	Ref        string `json:"ref"`
-	Action     string `json:"action"`
-	Expression string `json:"expression"`
-	Parameters object `json:"action_parameters"`
-	Enabled    bool   `json:"enabled"`
+	Description string `json:"description,omitempty"`
+	Ref         string `json:"ref"`
+	Action      string `json:"action"`
+	Expression  string `json:"expression"`
+	Parameters  object `json:"action_parameters"`
+	Enabled     bool   `json:"enabled"`
 }
 type ruleset struct {
 	ID    string
@@ -147,8 +148,8 @@ func policies(host, marker string) map[string]rule {
 		"target_url": object{"expression": fmt.Sprintf(`concat("https://%s", http.request.uri.path)`, host)},
 	}
 	return map[string]rule{
-		"http_request_cache_settings":   {marker + "_cache", "set_cache_settings", match, object{"cache": false}, true},
-		"http_request_dynamic_redirect": {marker + "_https", "redirect", match + " and (not ssl)", object{"from_value": redirect}, true},
+		"http_request_cache_settings":   {"Bypass cache for " + host, marker + "_cache", "set_cache_settings", match, object{"cache": false}, true},
+		"http_request_dynamic_redirect": {"Redirect to HTTPS for " + host, marker + "_https", "redirect", match + " and (not ssl)", object{"from_value": redirect}, true},
 	}
 }
 
@@ -172,6 +173,8 @@ func (a api) ensureRule(ctx context.Context, base, phase string, want rule, appl
 		if r.Ref != want.Ref {
 			continue
 		}
+		// Labels are cosmetic. RC.5 created rules without descriptions.
+		r.Description = want.Description
 		actual, _ := json.Marshal(r)
 		expected, _ := json.Marshal(want)
 		if !bytes.Equal(actual, expected) {
@@ -217,8 +220,13 @@ type ingress struct {
 }
 
 func (a api) route(ctx context.Context, base string, s *State, save func() error) (string, error) {
+	name := s.TunnelName
+	if name == "" {
+		// Resume RC.5 without creating a second tunnel.
+		name = s.Marker
+	}
 	var list []tunnel
-	if err := a.call(ctx, "GET", base+"?is_deleted=false&name="+s.Marker, nil, &list); err != nil {
+	if err := a.call(ctx, "GET", base+"?is_deleted=false&name="+url.QueryEscape(name), nil, &list); err != nil {
 		return "", err
 	}
 	var t tunnel
@@ -226,19 +234,19 @@ func (a api) route(ctx context.Context, base string, s *State, save func() error
 		if s.Tunnel != "" {
 			return "", conflict
 		}
-		if err := a.call(ctx, "POST", base, object{"name": s.Marker, "config_src": "cloudflare"}, &t); err != nil {
+		if err := a.call(ctx, "POST", base, object{"name": name, "config_src": "cloudflare"}, &t); err != nil {
 			return "", err
 		}
 	} else {
 		t = list[0]
-		if len(list) != 1 || !t.Remote || t.Name != s.Marker || s.Tunnel != "" && t.ID != s.Tunnel {
+		if len(list) != 1 || !t.Remote || t.Name != name || s.Tunnel != "" && t.ID != s.Tunnel {
 			return "", conflict
 		}
 	}
 	if !tunnelPattern.MatchString(t.ID) {
 		return "", uncertain
 	}
-	if t.Name != s.Marker || !t.Remote {
+	if t.Name != name || !t.Remote {
 		return "", conflict
 	}
 	s.Tunnel = t.ID

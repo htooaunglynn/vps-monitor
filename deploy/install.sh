@@ -86,8 +86,7 @@ preflight() {
     getent group "$name" >/dev/null && die 'Service group already exists.'
     [[ $(timedatectl show -p NTPSynchronized --value) == yes ]] || die 'Synchronize the host clock first.'
     require_no_units systemctl
-    df -h /
-    free -h
+    printf "\nHost checks passed.\n"
 }
 
 write_agent() {
@@ -246,14 +245,14 @@ activate() {
     systemctl start vps-monitor-collect.service
     as_monitor status --config "$etc/config.toml" | jq -e '.system_freshness=="fresh"' >/dev/null
     if [[ -n $host ]]; then
-        systemctl enable --now vps-monitor-dashboard.service
+        systemctl --quiet enable --now vps-monitor-dashboard.service
         local code
         code=$(curl -q --silent --noproxy '*' --max-time 3 --retry 4 --retry-connrefused \
             -H "Host: $host" -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/overview)
         [[ $code == 401 ]]
     fi
     if [[ $agent == true ]]; then
-        systemctl enable --now vps-monitor-users.service
+        systemctl --quiet enable --now vps-monitor-users.service
         agent_manager daemon-reload
         agent_manager enable --now vps-monitor-agent.timer
     fi
@@ -266,13 +265,14 @@ activate() {
         as_monitor db enroll "$state" "$recipient"
         systemctl start vps-monitor-backup.service
     fi
-    systemctl enable --now "${timers[@]}"
+    systemctl --quiet enable --now "${timers[@]}"
     for unit in "${services[@]}" "${timers[@]}"; do
         systemctl is-active --quiet "$unit"
     done
     trap - EXIT
-    printf 'Installed. First host sample verified. Config: %s/config.toml\n' "$etc"
-    printf 'Status: sudo -u vps-monitor %s/vps-monitor status --config %s/config.toml\n' "$lib" "$etc"
+    if [[ ${mode:-} == setup ]]; then printf '\n[2/3] '; fi
+    printf 'Monitoring active. First sample verified.\n'
+    printf 'Check status with  sudo vps-monitor status\n'
     if [[ $agent == true ]]; then printf 'Verify the next agent slot after group membership refresh.\n'; fi
     if [[ -n $host && ${mode:-} != setup ]]; then printf 'Dashboard on 127.0.0.1:8080. Configure HTTPS and local passkey approval separately.\n'; fi
 }
@@ -281,6 +281,7 @@ activate() {
 # install keeps the original headless and optional integration workflow.
 minimal_config() {
     server=arch-dev iface= slack=false agent=false recipient= heartbeat=
+    printf "\n[1/3] Choose the dashboard hostname\n"
     ask_host
     services+=(vps-monitor-dashboard.service)
     printf 'Install local monitoring and publish https://%s through a dedicated Cloudflare tunnel.\n' "$host"
@@ -363,7 +364,7 @@ resume_local() {
     fi
     systemd-analyze verify --man=no "$units/vps-monitor-dashboard.service"
     systemctl daemon-reload
-    systemctl enable --now vps-monitor.service vps-monitor-collect.timer vps-monitor-report.timer vps-monitor-dashboard.service
+    systemctl --quiet enable --now vps-monitor.service vps-monitor-collect.timer vps-monitor-report.timer vps-monitor-dashboard.service
     as_monitor status --config "$etc/config.toml" | jq -e '.system_freshness=="fresh"' >/dev/null ||
         die 'Waiting for a fresh collection. Check the collector timer and rerun setup.'
 }
@@ -382,6 +383,23 @@ check_backup_inventory() {
             echo 'Confirm the next verified backup before pruning.'
         fi
     fi
+}
+
+token_prompt() {
+    local link
+    link=$("$runner" setup template)
+    if [[ -t 1 && ${TERM:-dumb} != dumb ]]; then
+        printf '\033]8;;%s\033\\Open the Cloudflare token form\033]8;;\033\\\n' "$link"
+    else
+        printf '%s\n' "$link"
+    fi
+    printf 'Limit access to your zone and set a short expiry.\n'
+    printf 'Read: Zone. Edit: Tunnel, DNS, Cache Rules and Single Redirect.\n'
+    while true; do
+        secret token 'Paste temporary token (hidden), or type ? for the full link: '
+        [[ $token == '?' ]] || break
+        printf '%s\n' "$link"
+    done
 }
 
 publish_dashboard() {
@@ -426,13 +444,14 @@ publish_dashboard() {
         absent /run/systemd/system/vps-monitor-tunnel.service
         absent "$etc/setup/tunnel.token"
     fi
-    printf 'Publish %s only. Use this Cloudflare link, select the account and restrict zone access to the target domain.\n' "$host"
-    "$runner" setup template
-    echo 'Confirm Zone Read and Tunnel, DNS, Cache Rules and Single Redirect Edit. Set a short expiry.'
-    secret token 'Temporary Cloudflare API token:'
+    if [[ ${mode:-} == setup ]]; then printf '\n[3/3] '; fi
+    printf 'Connect %s to Cloudflare\n' "$host"
+    token_prompt
     if ! printf '%s' "$token" | "$runner" setup publish; then
         unset token
-        die 'Check Cloudflare and rerun setup. Revoke the temporary token.'
+        printf '\nPublic setup incomplete. Revoke the temporary token.\n' >&2
+        printf 'Resume with  sudo vps-monitor setup\n' >&2
+        exit 1
     fi
     unset token
     echo 'HTTPS verified. Revoke the temporary API token in Cloudflare now.'
@@ -473,7 +492,7 @@ settings() {
             "$runner" setup inspect --config "$candidate" >/dev/null
             write_agent
             commit_config "$candidate"
-            systemctl enable --now vps-monitor-users.service
+            systemctl --quiet enable --now vps-monitor-users.service
             agent_manager daemon-reload
             agent_manager enable --now vps-monitor-agent.timer
             echo 'Verify the next agent sample after group membership refresh.'
@@ -483,7 +502,7 @@ settings() {
             yes_to 'Reconcile existing reports every five minutes?' || die 'Cancelled.'
             systemctl start vps-monitor-reconcile.service
             check_backup_inventory
-            systemctl enable --now vps-monitor-reconcile.timer
+            systemctl --quiet enable --now vps-monitor-reconcile.timer
             ;;
         4)
             ask_backup
@@ -491,7 +510,7 @@ settings() {
             install -d -m 0700 -o "$name" -g "$name" "$dest"
             as_monitor db enroll "$state" "$recipient"
             systemctl start vps-monitor-backup.service
-            systemctl enable --now vps-monitor-backup.timer vps-monitor-prune.timer
+            systemctl --quiet enable --now vps-monitor-backup.timer vps-monitor-prune.timer
             ;;
         *) die 'Invalid selection.' ;;
     esac

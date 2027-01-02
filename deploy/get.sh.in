@@ -33,7 +33,7 @@ main() {
             [[ -f $lib/install.sh && -x $lib/install.sh && -d /etc/vps-monitor && -d /var/lib/vps-monitor ]] || die "$unknown"
             echo "@BINARY@  $lib/vps-monitor" | sha256sum -c --status || die "$unknown"
             echo "@INSTALLER@  $lib/install.sh" | sha256sum -c --status || die "$unknown"
-            echo "$version already installed. To resume dashboard setup, run sudo vps-monitor setup."
+            printf '%s already installed.\nResume with  sudo vps-monitor setup\n' "$version"
             return 0
         fi
         mode=upgrade
@@ -56,7 +56,7 @@ main() {
             trap "rm -rf -- $d" EXIT
             cd "$d"
             head -c 67108864 > pkg
-            echo "$1  pkg" | sha256sum -c -
+            echo "$1  pkg" | sha256sum -c --quiet
             tar --no-same-owner --no-same-permissions -xzf pkg
             [[ $(<REVISION) == "$3" ]]
             if [[ $2 == upgrade ]]; then
